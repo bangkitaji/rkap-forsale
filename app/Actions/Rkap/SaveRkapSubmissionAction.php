@@ -47,13 +47,15 @@ class SaveRkapSubmissionAction
             ]);
         }
 
+        $userUnit = $user->resolvedOrganizationUnit();
+
         if ($submissionId) {
             $existing = RkapSubmission::findOrFail($submissionId);
             if (!$existing->canBeEditedBy($user)) {
                 abort(403, __('Anda tidak memiliki akses untuk mengedit pengajuan ini.'));
             }
-        } elseif (!$user->bureau_id) {
-            abort(403, __('Anda harus terasosiasi dengan Biro untuk membuat pengajuan.'));
+        } elseif (!$user->bureau_id && (!$userUnit || !$userUnit->level?->can_submit_rkap)) {
+            abort(403, __('Unit organisasi Anda tidak memiliki hak untuk membuat pengajuan RKAP.'));
         }
 
         $workPlans = $payload['workPlans'] ?? [];
@@ -61,10 +63,11 @@ class SaveRkapSubmissionAction
 
         $this->validateForm($user, $workPlans, $submitForReview);
 
-        return DB::transaction(function () use ($user, $periodId, $submissionId, $notes, $workPlans, $submitForReview) {
+        return DB::transaction(function () use ($user, $userUnit, $periodId, $submissionId, $notes, $workPlans, $submitForReview) {
             $data = [
                 'rkap_period_id' => $periodId,
-                'bureau_id' => $user->bureau_id,
+                'organization_unit_id' => $userUnit?->id,
+                'bureau_id' => $user->bureau_id ?: ($userUnit?->legacy_type === 'bureau' ? $userUnit->legacy_id : null),
                 'created_by' => $user->id,
                 'notes' => $notes !== '' ? $notes : null,
             ];

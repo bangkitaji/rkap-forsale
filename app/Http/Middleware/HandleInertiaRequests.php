@@ -6,6 +6,8 @@ use App\Helpers\OrgLabelHelper;
 use App\Services\BrandSettingsService;
 use App\Services\I18nVersionService;
 use App\Services\NavigationService;
+use App\Services\OrgTreeService;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -57,6 +59,18 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'rkapConfig' => fn () => [
                 'org_labels' => OrgLabelHelper::all(),
+                'org_levels' => Schema::hasTable('organization_levels')
+                    ? OrgTreeService::levels()->map(fn ($lvl) => [
+                        'id' => $lvl->id,
+                        'depth' => $lvl->depth,
+                        'code' => $lvl->code,
+                        'name' => $lvl->name,
+                        'name_en' => $lvl->name_en,
+                        'can_submit_rkap' => (bool) $lvl->can_submit_rkap,
+                        'requires_approval' => (bool) $lvl->requires_approval,
+                        'is_summary_level' => (bool) $lvl->is_summary_level,
+                    ])->values()->all()
+                    : [],
                 'role_labels' => config('rkap.role_labels'),
                 'forex_coa_codes' => config('rkap.forex_coa_codes'),
             ],

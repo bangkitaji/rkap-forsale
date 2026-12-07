@@ -2,14 +2,25 @@
 
 namespace App\Models;
 
+use App\Services\OrgTreeService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
 use App\Models\Traits\Searchable;
 use App\Models\Traits\Translatable;
 
 class Directorate extends Model
 {
     use Searchable, Translatable;
+
+    protected static function booted(): void
+    {
+        static::saved(function (self $dir) {
+            if (Schema::hasTable('organization_units')) {
+                OrgTreeService::syncLegacyDirectorate($dir);
+            }
+        });
+    }
 
     protected $fillable = [
         'code',

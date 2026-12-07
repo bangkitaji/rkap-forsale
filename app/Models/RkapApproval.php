@@ -12,6 +12,8 @@ class RkapApproval extends Model
         'rkap_submission_id',
         'user_id',
         'version_number',
+        'organization_level_id',
+        'organization_unit_id',
         'role',
         'action',
         'comments',
@@ -32,6 +34,16 @@ class RkapApproval extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function organizationLevel(): BelongsTo
+    {
+        return $this->belongsTo(OrganizationLevel::class, 'organization_level_id');
+    }
+
+    public function organizationUnit(): BelongsTo
+    {
+        return $this->belongsTo(OrganizationUnit::class, 'organization_unit_id');
     }
 
     public function getActionLabelAttribute(): string

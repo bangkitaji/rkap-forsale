@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\OrgTreeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -29,6 +30,7 @@ class ProfileController extends Controller
                 'bureau_name' => $user->bureau?->name ?? '-',
                 'department_name' => $user->department?->name ?? '-',
                 'directorate_name' => $user->directorate?->name ?? '-',
+                'org_chain' => array_values(OrgTreeService::chainForUnit($user->resolvedOrganizationUnit())),
                 'role_name' => $user->roles->pluck('name')->implode(', ') ?: 'User',
                 'has_local_password' => $user->hasLocalPassword(),
                 'google_linked' => !empty($user->google_id),

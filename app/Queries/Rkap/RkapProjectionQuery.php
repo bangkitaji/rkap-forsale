@@ -2,6 +2,7 @@
 
 namespace App\Queries\Rkap;
 
+use App\Models\OrganizationUnit;
 use App\Models\RkapBudgetItem;
 use App\Models\RkapPeriod;
 use App\Models\RkapProjectionLog;
@@ -34,6 +35,27 @@ class RkapProjectionQuery
             !empty($filters['bureauId']) ? (int) $filters['bureauId'] : null
         );
 
+        $unitFilters = [];
+        foreach ((array) ($filters['unitFilters'] ?? []) as $depthKey => $uId) {
+            if (!empty($uId)) {
+                $unitFilters[(int) $depthKey] = (int) $uId;
+            }
+        }
+        if (empty($unitFilters)) {
+            if ($org['directorateId']) {
+                $id = OrganizationUnit::where('legacy_type', 'directorate')->where('legacy_id', $org['directorateId'])->value('id');
+                if ($id) $unitFilters[1] = (int) $id;
+            }
+            if ($org['departmentId']) {
+                $id = OrganizationUnit::where('legacy_type', 'department')->where('legacy_id', $org['departmentId'])->value('id');
+                if ($id) $unitFilters[2] = (int) $id;
+            }
+            if ($org['bureauId']) {
+                $id = OrganizationUnit::where('legacy_type', 'bureau')->where('legacy_id', $org['bureauId'])->value('id');
+                if ($id) $unitFilters[3] = (int) $id;
+            }
+        }
+
         $currentYear = (int) date('Y');
         $activePeriod = RkapPeriod::where('year', $currentYear)->where('status', 'finalized')->first();
         $prevPeriod = $activePeriod
@@ -41,6 +63,7 @@ class RkapProjectionQuery
             : null;
 
         $dropdowns = RkapOrgFilterScope::dropdownOptions($user, $org['directorateId'], $org['departmentId']);
+        $dynamicFilterLevels = RkapOrgFilterScope::dynamicFilterOptions($user, $unitFilters);
         $projectionStatus = (string) Setting::get('rkap_projection_status', 'open');
         $isProjectionClosed = in_array($projectionStatus, ['closed', 'close'], true);
         $allowExceedBudget = Setting::get('rkap_allow_projection_exceed_budget', '0') === '1';
@@ -50,6 +73,7 @@ class RkapProjectionQuery
             $closedMonths[$m] = $activePeriod ? $activePeriod->isMonthClosed($m) : false;
         }
 
+        $targetUnitIds = !empty($unitFilters) ? RkapOrgFilterScope::targetUnitIds($user, $unitFilters) : null;
         $targetBureauIds = RkapOrgFilterScope::targetBureauIds(
             $user,
             $org['directorateId'],
@@ -57,10 +81,22 @@ class RkapProjectionQuery
             $org['bureauId'],
             false
         );
+        if ($targetUnitIds !== null && !empty($unitFilters)) {
+            $mappedBureaus = OrganizationUnit::whereIn('id', $targetUnitIds)
+                ->where('legacy_type', 'bureau')
+                ->whereNotNull('legacy_id')
+                ->pluck('legacy_id')
+                ->map(fn ($v) => (int) $v)
+                ->all();
+            if (!empty($mappedBureaus)) {
+                $targetBureauIds = $mappedBureaus;
+            }
+        }
 
         $submissions = collect();
-        if ($activePeriod && !empty($targetBureauIds) && $activeTab === 'input') {
+        if ($activePeriod && (!empty($targetBureauIds) || !empty($targetUnitIds)) && $activeTab === 'input') {
             $submissions = RkapSubmission::with([
+                'organizationUnit.level',
                 'bureau',
                 'workPlans.budgetItems.realizations' => fn ($q) => $q->where('rkap_period_id', $activePeriod->id),
                 'workPlans.budgetItems.projections',
@@ -145,8 +181,10 @@ class RkapProjectionQuery
                 'directorateId' => $org['directorateId'],
                 'departmentId' => $org['departmentId'],
                 'bureauId' => $org['bureauId'],
+                'unitFilters' => $unitFilters,
                 'filterStatus' => $filterStatus,
             ],
+            'dynamicFilterLevels' => $dynamicFilterLevels,
             'directorateOptions' => $dropdowns['directorateOptions'],
             'departmentOptions' => $dropdowns['departmentOptions'],
             'bureauOptions' => $dropdowns['bureauOptions'],

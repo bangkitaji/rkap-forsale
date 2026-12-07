@@ -47,12 +47,24 @@ export interface BrandConfig {
   logos: BrandLogos;
 }
 
+export interface OrgLevelConfig {
+  id: number;
+  depth: number;
+  code: string;
+  name: string;
+  name_en: string | null;
+  can_submit_rkap: boolean;
+  requires_approval: boolean;
+  is_summary_level: boolean;
+}
+
 export interface RkapConfig {
   org_labels: {
     level_1: string;
     level_2: string;
     level_3: string;
   };
+  org_levels?: OrgLevelConfig[];
   role_labels: Record<string, string>;
   forex_coa_codes: string[];
 }

@@ -25,6 +25,7 @@ class RkapTrendController extends Controller
             'directorateId',
             'departmentId',
             'bureauId',
+            'unitFilters',
             'search',
             'filterStatus',
             'filterSummaryStatus',

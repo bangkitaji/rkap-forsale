@@ -16,6 +16,28 @@ class AnalyticsScope
      */
     public static function bureauIds(User $user): ?array
     {
+        if ($user->isAdmin() || $user->isVerifikator() || $user->isDirekturUtama() || $user->isDirekturFinance()) {
+            return null;
+        }
+
+        if ($user->organization_unit_id) {
+            $unit = $user->resolvedOrganizationUnit();
+            if ($unit) {
+                $subtree = $unit->subtreeIds();
+                $legacyBureauIds = DB::table('organization_units')
+                    ->whereIn('id', $subtree)
+                    ->where('legacy_type', 'bureau')
+                    ->whereNotNull('legacy_id')
+                    ->pluck('legacy_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+
+                if (!empty($legacyBureauIds)) {
+                    return $legacyBureauIds;
+                }
+            }
+        }
+
         if ($user->isKepalaBiro()) {
             return $user->bureau_id ? [(int) $user->bureau_id] : [];
         }

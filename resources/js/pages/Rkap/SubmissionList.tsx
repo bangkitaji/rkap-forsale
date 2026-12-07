@@ -238,10 +238,12 @@ export default function SubmissionList({
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium">
-                          {row.bureau_code} — {row.bureau_name}
+                          {row.unit_code || row.bureau_code} — {row.unit_name || row.bureau_name}
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {row.department_name} • {row.directorate_name}
+                          {row.unit_chain && row.unit_chain.length > 1
+                            ? row.unit_chain.slice(0, -1).map((c) => c.name).join(' • ')
+                            : `${row.department_name} • ${row.directorate_name}`}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center font-mono text-xs">v{row.current_version}</td>

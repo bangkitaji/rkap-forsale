@@ -2,15 +2,26 @@
 
 namespace App\Models;
 
+use App\Services\OrgTreeService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
 use App\Models\Traits\Searchable;
 use App\Models\Traits\Translatable;
 
 class Bureau extends Model
 {
     use Searchable, Translatable;
+
+    protected static function booted(): void
+    {
+        static::saved(function (self $bureau) {
+            if (Schema::hasTable('organization_units')) {
+                OrgTreeService::syncLegacyBureau($bureau);
+            }
+        });
+    }
 
     protected $fillable = [
         'department_id',

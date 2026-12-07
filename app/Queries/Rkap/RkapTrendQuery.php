@@ -3,6 +3,7 @@
 namespace App\Queries\Rkap;
 
 use App\Models\Bureau;
+use App\Models\OrganizationUnit;
 use App\Models\RkapPeriod;
 use App\Models\RkapSubmission;
 use App\Models\User;
@@ -35,6 +36,27 @@ class RkapTrendQuery
             !empty($filters['bureauId']) ? (int) $filters['bureauId'] : null
         );
 
+        $unitFilters = [];
+        foreach ((array) ($filters['unitFilters'] ?? []) as $depthKey => $uId) {
+            if (!empty($uId)) {
+                $unitFilters[(int) $depthKey] = (int) $uId;
+            }
+        }
+        if (empty($unitFilters)) {
+            if ($org['directorateId']) {
+                $id = OrganizationUnit::where('legacy_type', 'directorate')->where('legacy_id', $org['directorateId'])->value('id');
+                if ($id) $unitFilters[1] = (int) $id;
+            }
+            if ($org['departmentId']) {
+                $id = OrganizationUnit::where('legacy_type', 'department')->where('legacy_id', $org['departmentId'])->value('id');
+                if ($id) $unitFilters[2] = (int) $id;
+            }
+            if ($org['bureauId']) {
+                $id = OrganizationUnit::where('legacy_type', 'bureau')->where('legacy_id', $org['bureauId'])->value('id');
+                if ($id) $unitFilters[3] = (int) $id;
+            }
+        }
+
         $currentYear = (int) date('Y');
         $currentPeriod = RkapPeriod::where('year', $currentYear)->where('status', 'finalized')->first()
             ?? RkapPeriod::where('status', 'finalized')->orderByDesc('year')->first()
@@ -49,6 +71,7 @@ class RkapTrendQuery
         $currentPeriodId = $currentPeriod?->id;
         $proposalPeriodId = $proposalPeriod?->id;
 
+        $targetUnitIds = !empty($unitFilters) ? RkapOrgFilterScope::targetUnitIds($user, $unitFilters) : null;
         $targetBureauIds = RkapOrgFilterScope::targetBureauIds(
             $user,
             $org['directorateId'],
@@ -56,11 +79,23 @@ class RkapTrendQuery
             $org['bureauId'],
             true
         );
+        if ($targetUnitIds !== null && !empty($unitFilters)) {
+            $mappedBureaus = OrganizationUnit::whereIn('id', $targetUnitIds)
+                ->where('legacy_type', 'bureau')
+                ->whereNotNull('legacy_id')
+                ->pluck('legacy_id')
+                ->map(fn ($v) => (int) $v)
+                ->all();
+            if (!empty($mappedBureaus)) {
+                $targetBureauIds = $mappedBureaus;
+            }
+        }
 
         $rawItems = $this->computeRawTrendItems($user, $currentPeriodId, $proposalPeriodId, $targetBureauIds);
         $trendData = $this->buildTrendData($rawItems, $search, $filterStatus);
         $summaryData = $this->buildSummaryData($rawItems, $targetBureauIds, $filterSummaryStatus, $currentPeriodId, $proposalPeriodId);
         $dropdowns = RkapOrgFilterScope::dropdownOptions($user, $org['directorateId'], $org['departmentId']);
+        $dynamicFilterLevels = RkapOrgFilterScope::dynamicFilterOptions($user, $unitFilters);
 
         return [
             'activeTab' => $activeTab,
@@ -78,10 +113,12 @@ class RkapTrendQuery
                 'directorateId' => $org['directorateId'],
                 'departmentId' => $org['departmentId'],
                 'bureauId' => $org['bureauId'],
+                'unitFilters' => $unitFilters,
                 'search' => $search,
                 'filterStatus' => $filterStatus,
                 'filterSummaryStatus' => $filterSummaryStatus,
             ],
+            'dynamicFilterLevels' => $dynamicFilterLevels,
             'directorateOptions' => $dropdowns['directorateOptions'],
             'departmentOptions' => $dropdowns['departmentOptions'],
             'bureauOptions' => $dropdowns['bureauOptions'],

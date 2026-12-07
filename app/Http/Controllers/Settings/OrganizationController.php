@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Settings;
 use App\Actions\Settings\SettingsActions;
 use App\Helpers\OrgLabelHelper;
 use App\Http\Controllers\Controller;
+use App\Models\OrganizationLevel;
+use App\Models\OrganizationUnit;
 use App\Queries\Settings\SettingsQuery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,6 +20,120 @@ class OrganizationController extends Controller
         private readonly SettingsQuery $query,
         private readonly SettingsActions $actions,
     ) {}
+
+    public function units(Request $request): Response
+    {
+        $levelId = $request->query('level_id') ? (int) $request->query('level_id') : null;
+        $view = (string) $request->query('view', 'units');
+
+        return Inertia::render('Settings/Organization', $this->query->organizationUnits(
+            $levelId,
+            $view,
+            (string) $request->query('search', ''),
+        ));
+    }
+
+    public function levels(): Response
+    {
+        return Inertia::render('Settings/Organization', $this->query->organizationLevels());
+    }
+
+    public function storeLevel(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
+            'name_en' => 'nullable|string|max:100',
+            'depth' => 'nullable|integer|min:1|max:10',
+            'can_submit_rkap' => 'boolean',
+            'requires_approval' => 'boolean',
+            'approval_role_name' => 'nullable|string|max:100',
+            'is_summary_level' => 'boolean',
+            'is_active' => 'boolean',
+        ]);
+
+        $this->actions->saveOrganizationLevel(null, $validated);
+
+        return back()->with('success', __('Level organisasi berhasil ditambahkan.'));
+    }
+
+    public function updateLevel(Request $request, int $id): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
+            'name_en' => 'nullable|string|max:100',
+            'can_submit_rkap' => 'boolean',
+            'requires_approval' => 'boolean',
+            'approval_role_name' => 'nullable|string|max:100',
+            'is_summary_level' => 'boolean',
+            'is_active' => 'boolean',
+        ]);
+
+        $this->actions->saveOrganizationLevel($id, $validated);
+
+        return back()->with('success', __('Level organisasi berhasil diperbarui.'));
+    }
+
+    public function destroyLevel(int $id): RedirectResponse
+    {
+        $this->actions->deleteOrganizationLevel($id);
+
+        return back()->with('success', __('Level organisasi berhasil dihapus.'));
+    }
+
+    public function storeUnit(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'organization_level_id' => 'required|exists:organization_levels,id',
+            'parent_id' => 'nullable|exists:organization_units,id',
+            'code' => ['required', 'string', 'max:30', Rule::unique('organization_units', 'code')],
+            'name' => 'required|string|max:255',
+            'name_en' => 'nullable|string|max:255',
+            'description' => 'nullable|string|max:500',
+            'is_verifier' => 'boolean',
+            'is_active' => 'boolean',
+        ]);
+
+        $unit = $this->actions->saveOrganizationUnit(null, $validated);
+        $levelName = OrganizationLevel::find($unit->organization_level_id)?->name ?? __('Unit');
+
+        return back()->with('success', __(':unit berhasil ditambahkan.', ['unit' => $levelName]));
+    }
+
+    public function updateUnit(Request $request, int $id): RedirectResponse
+    {
+        $validated = $request->validate([
+            'organization_level_id' => 'required|exists:organization_levels,id',
+            'parent_id' => 'nullable|exists:organization_units,id',
+            'code' => ['required', 'string', 'max:30', Rule::unique('organization_units', 'code')->ignore($id)],
+            'name' => 'required|string|max:255',
+            'name_en' => 'nullable|string|max:255',
+            'description' => 'nullable|string|max:500',
+            'is_verifier' => 'boolean',
+            'is_active' => 'boolean',
+        ]);
+
+        $unit = $this->actions->saveOrganizationUnit($id, $validated);
+        $levelName = OrganizationLevel::find($unit->organization_level_id)?->name ?? __('Unit');
+
+        return back()->with('success', __(':unit berhasil diperbarui.', ['unit' => $levelName]));
+    }
+
+    public function toggleUnit(int $id): RedirectResponse
+    {
+        $unit = $this->actions->toggleOrganizationUnit($id);
+        $levelName = OrganizationLevel::find($unit->organization_level_id)?->name ?? __('Unit');
+
+        return back()->with('success', __('Status :unit diperbarui.', ['unit' => $levelName]));
+    }
+
+    public function destroyUnit(int $id): RedirectResponse
+    {
+        $unit = OrganizationUnit::with('level')->findOrFail($id);
+        $levelName = $unit->level?->name ?? __('Unit');
+        $this->actions->deleteOrganizationUnit($id);
+
+        return back()->with('success', __(':unit berhasil dihapus.', ['unit' => $levelName]));
+    }
 
     public function directorates(Request $request): Response
     {

@@ -10,6 +10,7 @@ use App\Models\RkapSubmission;
 use App\Models\RkapWorkPlan;
 use App\Models\RkapBudgetItem;
 use App\Models\Bureau;
+use App\Models\OrganizationUnit;
 use App\Models\User;
 use App\Enums\BudgetTransferStatus;
 use App\Enums\SubmissionStatus;
@@ -170,8 +171,13 @@ class BudgetTransferService
                 ];
             }
 
+            $sourceUnitId = OrganizationUnit::where('legacy_type', 'bureau')->where('legacy_id', $sourceBureau->id)->value('id');
+            $targetUnitId = OrganizationUnit::where('legacy_type', 'bureau')->where('legacy_id', $targetBureau->id)->value('id');
+
             $transfer = BudgetTransfer::create([
                 'rkap_period_id' => $periodId,
+                'source_unit_id' => $sourceUnitId,
+                'target_unit_id' => $targetUnitId,
                 'source_bureau_id' => $sourceBureau->id,
                 'target_bureau_id' => $targetBureau->id,
                 'source_submission_id' => $sourceSubmission->id,

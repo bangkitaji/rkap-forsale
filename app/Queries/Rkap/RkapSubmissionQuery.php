@@ -6,12 +6,14 @@ use App\Models\Activity;
 use App\Models\Coa;
 use App\Models\CoaCategory;
 use App\Models\Department;
+use App\Models\OrganizationUnit;
 use App\Models\RkapPeriod;
 use App\Models\RkapSubmission;
 use App\Models\Satuan;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkPlan;
+use App\Services\OrgTreeService;
 use App\Services\RkapPreviousDataService;
 use App\Support\RkapUploadHelper;
 use Illuminate\Support\Facades\DB;
@@ -30,10 +32,11 @@ class RkapSubmissionQuery
         $filterStatus = trim((string) ($filters['filterStatus'] ?? ''));
         $filterPeriod = !empty($filters['filterPeriod']) ? (int) $filters['filterPeriod'] : null;
 
-        $query = RkapSubmission::with(['bureau.department.directorate', 'period', 'creator'])
+        $query = RkapSubmission::with(['organizationUnit.level', 'currentApprovalLevel', 'bureau.department.directorate', 'period', 'creator'])
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($sub) use ($search) {
-                    $sub->whereHas('bureau', fn ($b) => $b->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"))
+                    $sub->whereHas('organizationUnit', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"))
+                        ->orWhereHas('bureau', fn ($b) => $b->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"))
                         ->orWhereHas('period', fn ($p) => $p->where('title', 'like', "%{$search}%"));
                 });
             })
@@ -57,12 +60,24 @@ class RkapSubmissionQuery
         $periods = RkapPeriod::orderByDesc('year')->get();
         $activePeriods = RkapPeriod::active()->orderByDesc('year')->get();
 
+        $userUnit = $user->resolvedOrganizationUnit();
+        $canSubmitByLevel = $userUnit && $userUnit->level?->can_submit_rkap;
+
         $submittedPeriodIds = [];
         $previousSubmissions = [];
         $bureauSubmissions = [];
-        if ($user->bureau_id) {
+        if ($userUnit || $user->bureau_id) {
             $bSubs = RkapSubmission::with('period')
-                ->where('bureau_id', $user->bureau_id)
+                ->where(function ($q) use ($user, $userUnit) {
+                    if ($userUnit) {
+                        $q->where('organization_unit_id', $userUnit->id);
+                        if ($user->bureau_id) {
+                            $q->orWhere('bureau_id', $user->bureau_id);
+                        }
+                    } else {
+                        $q->where('bureau_id', $user->bureau_id);
+                    }
+                })
                 ->orderByDesc('updated_at')
                 ->get();
 
@@ -86,16 +101,21 @@ class RkapSubmissionQuery
 
         $rows = collect($paginator->items())->map(function (RkapSubmission $sub) use ($user, $prevDataMap) {
             $prev = $prevDataMap[$sub->id] ?? null;
+            $unit = $sub->resolvedUnit();
+            $chain = array_values(OrgTreeService::chainForUnit($unit));
 
             return [
                 'id' => (int) $sub->id,
                 'rkap_period_id' => (int) $sub->rkap_period_id,
                 'period_title' => (string) ($sub->period?->title ?? '-'),
                 'period_year' => (int) ($sub->period?->year ?? 0),
-                'bureau_code' => (string) ($sub->bureau?->code ?? '-'),
-                'bureau_name' => (string) ($sub->bureau?->name ?? '-'),
-                'department_name' => (string) ($sub->bureau?->department?->name ?? '-'),
-                'directorate_name' => (string) ($sub->bureau?->department?->directorate?->name ?? '-'),
+                'unit_code' => (string) ($unit?->code ?? $sub->bureau?->code ?? '-'),
+                'unit_name' => (string) ($unit?->name ?? $sub->bureau?->name ?? '-'),
+                'unit_chain' => $chain,
+                'bureau_code' => (string) ($sub->bureau?->code ?? $unit?->code ?? '-'),
+                'bureau_name' => (string) ($sub->bureau?->name ?? $unit?->name ?? '-'),
+                'department_name' => (string) ($sub->bureau?->department?->name ?? ($chain[1]['name'] ?? '-')),
+                'directorate_name' => (string) ($sub->bureau?->department?->directorate?->name ?? ($chain[0]['name'] ?? '-')),
                 'creator_name' => (string) ($sub->creator?->name ?? '-'),
                 'status' => (string) $sub->status,
                 'status_label' => (string) $sub->status_label,
@@ -132,7 +152,7 @@ class RkapSubmissionQuery
             'submittedPeriodIds' => $submittedPeriodIds,
             'bureauSubmissions' => $bureauSubmissions,
             'previousSubmissions' => $previousSubmissions,
-            'canCreate' => $user->can('rkap.create') && (bool) $user->bureau_id,
+            'canCreate' => $user->can('rkap.create') && ((bool) $user->bureau_id || (bool) $canSubmitByLevel),
             'submissions' => [
                 'data' => $rows,
                 'current_page' => $paginator->currentPage(),
@@ -251,8 +271,9 @@ class RkapSubmissionQuery
                 ];
             }
         } elseif ($periodId) {
-            if (!$user->bureau_id) {
-                abort(403, __('Anda harus terasosiasi dengan Biro untuk membuat pengajuan.'));
+            $userUnit = $user->resolvedOrganizationUnit();
+            if (!$user->bureau_id && (!$userUnit || !$userUnit->level?->can_submit_rkap)) {
+                abort(403, __('Unit organisasi Anda tidak memiliki hak untuk membuat pengajuan RKAP.'));
             }
             $period = RkapPeriod::findOrFail($periodId);
         }
@@ -420,10 +441,9 @@ class RkapSubmissionQuery
         ])->findOrFail($submissionId);
 
         if ($fullApprovalMode) {
-            $isAuthorized = $user->isAdmin()
-                || $user->isVerifikator()
-                || $user->isPresidentDirector()
-                || $user->isDirekturFinance()
+            $accessibleUnits = $user->accessibleUnitIds();
+            $isAuthorized = $accessibleUnits === null
+                || ($submission->organization_unit_id && in_array((int) $submission->organization_unit_id, $accessibleUnits, true))
                 || ($user->bureau_id && (int) $user->bureau_id === (int) $submission->bureau_id)
                 || ($user->department_id && (int) $user->department_id === (int) $submission->bureau?->department_id)
                 || ($user->directorate_id && (int) $user->directorate_id === (int) $submission->bureau?->department?->directorate_id);
@@ -751,13 +771,25 @@ class RkapSubmissionQuery
 
     private function applySubmissionScope($query, User $user): void
     {
-        if ($user->isKepalaBiro()) {
-            $query->where('bureau_id', $user->bureau_id);
-        } elseif ($user->isKepalaDepartemen()) {
-            $query->whereHas('bureau', fn ($b) => $b->where('department_id', $user->department_id));
-        } elseif ($user->isDireksi() && !$user->isDirekturFinance()) {
-            $query->whereHas('bureau.department', fn ($d) => $d->where('directorate_id', $user->directorate_id));
+        $accessibleUnits = $user->accessibleUnitIds();
+        if ($accessibleUnits === null) {
+            return;
         }
+
+        $query->where(function ($q) use ($accessibleUnits, $user) {
+            if (!empty($accessibleUnits)) {
+                $q->whereIn('organization_unit_id', $accessibleUnits);
+            }
+            if ($user->isKepalaBiro() && $user->bureau_id) {
+                $q->orWhere('bureau_id', $user->bureau_id);
+            } elseif ($user->isKepalaDepartemen() && $user->department_id) {
+                $q->orWhereHas('bureau', fn ($b) => $b->where('department_id', $user->department_id));
+            } elseif ($user->isDireksi() && !$user->isDirekturFinance() && $user->directorate_id) {
+                $q->orWhereHas('bureau.department', fn ($d) => $d->where('directorate_id', $user->directorate_id));
+            } elseif (empty($accessibleUnits)) {
+                $q->whereRaw('1 = 0');
+            }
+        });
     }
 
     /**
@@ -765,6 +797,38 @@ class RkapSubmissionQuery
      */
     private function presidentApprovalStatus(RkapSubmission $submission): array
     {
+        $summaryLevel = OrgTreeService::summaryLevel();
+        if ($summaryLevel) {
+            $summaryUnits = OrganizationUnit::active()
+                ->where('organization_level_id', $summaryLevel->id)
+                ->orderBy('code')
+                ->get();
+
+            $verifiedSubUnitIds = RkapSubmission::where('rkap_period_id', $submission->rkap_period_id)
+                ->whereIn('status', ['pdir_review', 'approved'])
+                ->whereNotNull('organization_unit_id')
+                ->pluck('organization_unit_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            $verifiedCount = 0;
+            $pendingNames = [];
+            foreach ($summaryUnits as $sUnit) {
+                if (!empty(array_intersect($sUnit->subtreeIds(), $verifiedSubUnitIds))) {
+                    $verifiedCount++;
+                } else {
+                    $pendingNames[] = $sUnit->name;
+                }
+            }
+
+            return [
+                'is_ready' => $verifiedCount >= $summaryUnits->count(),
+                'verified_count' => $verifiedCount,
+                'total_count' => $summaryUnits->count(),
+                'pending_departments' => $pendingNames,
+            ];
+        }
+
         $activeDeptCount = Department::active()->count();
         $verifiedDeptIds = RkapSubmission::where('rkap_period_id', $submission->rkap_period_id)
             ->whereIn('status', ['pdir_review', 'approved'])

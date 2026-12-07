@@ -26,6 +26,9 @@ interface UserRow {
   name: string;
   email: string;
   position: string | null;
+  organization_unit_id?: number | null;
+  organization_unit_name?: string;
+  organization_unit_path?: string | null;
   bureau_id: number | null;
   department_id: number | null;
   directorate_id: number | null;
@@ -54,11 +57,30 @@ interface OrgOption {
   name: string;
 }
 
+interface OrgLevelOption {
+  id: number;
+  depth: number;
+  code: string;
+  name: string;
+}
+
+interface OrgUnitOption {
+  id: number;
+  organization_level_id: number;
+  parent_id: number | null;
+  code: string;
+  name: string;
+  depth: number;
+  path: string;
+}
+
 interface UserManagementProps {
   tab: 'users' | 'roles' | 'permissions';
   users?: PaginatedResult<UserRow>;
   roles?: PaginatedResult<RoleRow> | { id: number; name: string }[];
   permissions?: PaginatedResult<PermissionRow> | PermissionRow[];
+  orgLevels?: OrgLevelOption[];
+  orgUnits?: OrgUnitOption[];
   bureaus?: OrgOption[];
   departments?: OrgOption[];
   directorates?: OrgOption[];
@@ -70,6 +92,8 @@ export default function UserManagement({
   users,
   roles,
   permissions,
+  orgLevels = [],
+  orgUnits = [],
   bureaus = [],
   departments = [],
   directorates = [],
@@ -89,6 +113,7 @@ export default function UserManagement({
   const [uPosition, setUPosition] = useState('');
   const [uRoles, setURoles] = useState<string[]>([]);
   const [orgType, setOrgType] = useState('');
+  const [selectedUnitChain, setSelectedUnitChain] = useState<Record<number, string>>({});
   const [bureauId, setBureauId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [directorateId, setDirectorateId] = useState('');
@@ -129,6 +154,7 @@ export default function UserManagement({
     setUPosition('');
     setURoles([]);
     setOrgType('');
+    setSelectedUnitChain({});
     setBureauId('');
     setDepartmentId('');
     setDirectorateId('');
@@ -144,6 +170,19 @@ export default function UserManagement({
     setUSsoOnly(u.has_local_password === false);
     setUPosition(u.position ?? '');
     setURoles(u.roles.map((r) => r.name));
+    if (u.organization_unit_path) {
+      const ids = u.organization_unit_path.split('/').filter(Boolean).map(Number);
+      const chain: Record<number, string> = {};
+      for (const uid of ids) {
+        const unit = orgUnits.find((x) => x.id === uid);
+        if (unit) {
+          chain[unit.depth] = String(unit.id);
+        }
+      }
+      setSelectedUnitChain(chain);
+    } else {
+      setSelectedUnitChain({});
+    }
     if (u.bureau_id) {
       setOrgType('bureau');
       setBureauId(String(u.bureau_id));
@@ -175,6 +214,13 @@ export default function UserManagement({
     const url = editingUser ? `/settings/user-management/users/${editingUser.id}` : '/settings/user-management/users';
     const method = editingUser ? 'put' : 'post';
 
+    const deepestUnitId = orgLevels.length > 0
+      ? [...orgLevels]
+          .sort((a, b) => b.depth - a.depth)
+          .map((l) => selectedUnitChain[l.depth])
+          .find((v) => Boolean(v))
+      : undefined;
+
     router[method](
       url,
       {
@@ -184,6 +230,7 @@ export default function UserManagement({
         password: uSsoOnly ? null : uPassword || null,
         position: uPosition || null,
         roles: uRoles,
+        organization_unit_id: deepestUnitId ? Number(deepestUnitId) : null,
         organization_type: orgType || null,
         bureau_id: orgType === 'bureau' && bureauId ? Number(bureauId) : null,
         department_id: orgType === 'department' && departmentId ? Number(departmentId) : null,
@@ -345,7 +392,7 @@ export default function UserManagement({
                               {u.position && <div className="text-[11px] text-primary">{u.position}</div>}
                             </td>
                             <td className="px-4 py-3 text-xs text-muted-foreground">
-                              {u.bureau?.name || u.department?.name || u.directorate?.name || '-'}
+                              {u.organization_unit_name || u.bureau?.name || u.department?.name || u.directorate?.name || '-'}
                             </td>
                             <td className="px-4 py-3">
                               <div className="flex flex-wrap gap-1">
@@ -613,60 +660,105 @@ export default function UserManagement({
                 <Input value={uPosition} onChange={(e) => setUPosition(e.target.value)} />
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t('Tipe Unit Organisasi')}</Label>
-                <select
-                  value={orgType}
-                  onChange={(e) => setOrgType(e.target.value)}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="">{t('-- Tidak Ada --')}</option>
-                  <option value="directorate">{lvl1}</option>
-                  <option value="department">{lvl2}</option>
-                  <option value="bureau">{lvl3}</option>
-                </select>
+            {orgLevels.length > 0 ? (
+              <div className="space-y-2">
+                <Label>{t('Unit Organisasi (Bertingkat)')}</Label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {orgLevels.map((lvl) => {
+                    const parentSelectedId = lvl.depth > 1 ? selectedUnitChain[lvl.depth - 1] : undefined;
+                    const parentMissing = lvl.depth > 1 && !parentSelectedId;
+                    const options = orgUnits.filter((u) => {
+                      if (u.depth !== lvl.depth) return false;
+                      if (lvl.depth > 1 && parentSelectedId) {
+                        return String(u.parent_id) === parentSelectedId;
+                      }
+                      return lvl.depth === 1;
+                    });
+                    return (
+                      <div key={lvl.id} className="space-y-1">
+                        <Label className="text-xs text-muted-foreground">L{lvl.depth}: {lvl.name}</Label>
+                        <select
+                          value={selectedUnitChain[lvl.depth] ?? ''}
+                          disabled={parentMissing}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSelectedUnitChain((prev) => {
+                              const next: Record<number, string> = {};
+                              for (const [k, v] of Object.entries(prev)) {
+                                if (Number(k) < lvl.depth) next[Number(k)] = v;
+                              }
+                              if (val) next[lvl.depth] = val;
+                              return next;
+                            });
+                          }}
+                          className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
+                        >
+                          <option value="">{t('-- Tidak Ada / Semua di Atas --')}</option>
+                          {options.map((o) => (
+                            <option key={o.id} value={o.id}>{o.code} — {o.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              {orgType === 'directorate' && (
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>{lvl1}</Label>
+                  <Label>{t('Tipe Unit Organisasi')}</Label>
                   <select
-                    value={directorateId}
-                    onChange={(e) => setDirectorateId(e.target.value)}
+                    value={orgType}
+                    onChange={(e) => setOrgType(e.target.value)}
                     className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                   >
-                    <option value="">{t('-- Pilih --')}</option>
-                    {directorates.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    <option value="">{t('-- Tidak Ada --')}</option>
+                    <option value="directorate">{lvl1}</option>
+                    <option value="department">{lvl2}</option>
+                    <option value="bureau">{lvl3}</option>
                   </select>
                 </div>
-              )}
-              {orgType === 'department' && (
-                <div className="space-y-1.5">
-                  <Label>{lvl2}</Label>
-                  <select
-                    value={departmentId}
-                    onChange={(e) => setDepartmentId(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">{t('-- Pilih --')}</option>
-                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                </div>
-              )}
-              {orgType === 'bureau' && (
-                <div className="space-y-1.5">
-                  <Label>{lvl3}</Label>
-                  <select
-                    value={bureauId}
-                    onChange={(e) => setBureauId(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="">{t('-- Pilih --')}</option>
-                    {bureaus.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                  </select>
-                </div>
-              )}
-            </div>
+                {orgType === 'directorate' && (
+                  <div className="space-y-1.5">
+                    <Label>{lvl1}</Label>
+                    <select
+                      value={directorateId}
+                      onChange={(e) => setDirectorateId(e.target.value)}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">{t('-- Pilih --')}</option>
+                      {directorates.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </div>
+                )}
+                {orgType === 'department' && (
+                  <div className="space-y-1.5">
+                    <Label>{lvl2}</Label>
+                    <select
+                      value={departmentId}
+                      onChange={(e) => setDepartmentId(e.target.value)}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">{t('-- Pilih --')}</option>
+                      {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </div>
+                )}
+                {orgType === 'bureau' && (
+                  <div className="space-y-1.5">
+                    <Label>{lvl3}</Label>
+                    <select
+                      value={bureauId}
+                      onChange={(e) => setBureauId(e.target.value)}
+                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">{t('-- Pilih --')}</option>
+                      {bureaus.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>{t('Role Pengguna')}</Label>
               <div className="grid grid-cols-2 gap-2 rounded-md border border-border p-3 max-h-40 overflow-y-auto">

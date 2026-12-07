@@ -26,6 +26,7 @@ class RkapProjectionController extends Controller
             'directorateId',
             'departmentId',
             'bureauId',
+            'unitFilters',
             'filterStatus',
         ])));
     }

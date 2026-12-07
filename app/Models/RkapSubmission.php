@@ -6,6 +6,7 @@ use App\Enums\ApprovalAction;
 use App\Enums\ApprovalRole;
 use App\Enums\SubmissionStatus;
 use App\Services\AnalyticsCacheService;
+use App\Services\OrgTreeService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -18,9 +19,11 @@ class RkapSubmission extends Model
 
   protected $fillable = [
     'rkap_period_id',
+    'organization_unit_id',
     'bureau_id',
     'created_by',
     'current_version',
+    'current_approval_level_id',
     'status',
     'total_budget',
     'notes',
@@ -45,9 +48,37 @@ class RkapSubmission extends Model
     return $this->belongsTo(RkapPeriod::class, 'rkap_period_id');
   }
 
+  public function organizationUnit(): BelongsTo
+  {
+    return $this->belongsTo(OrganizationUnit::class, 'organization_unit_id');
+  }
+
+  public function currentApprovalLevel(): BelongsTo
+  {
+    return $this->belongsTo(OrganizationLevel::class, 'current_approval_level_id');
+  }
+
   public function bureau(): BelongsTo
   {
     return $this->belongsTo(Bureau::class);
+  }
+
+  public function steps(): HasMany
+  {
+    return $this->hasMany(RkapSubmissionStep::class)->orderBy('step_order');
+  }
+
+  public function resolvedUnit(): ?OrganizationUnit
+  {
+    if ($this->organization_unit_id) {
+      return $this->organizationUnit;
+    }
+
+    if ($this->bureau_id) {
+      return OrganizationUnit::where('legacy_type', 'bureau')->where('legacy_id', $this->bureau_id)->first();
+    }
+
+    return null;
   }
 
   public function creator(): BelongsTo
@@ -157,14 +188,160 @@ class RkapSubmission extends Model
   {
     $this->calculateTotalBudget();
     $this->createVersion('initial', 'Pengajuan awal');
-    $this->update(['status' => SubmissionStatus::Submitted->value]);
+
+    $unit = $this->resolvedUnit();
+    if ($unit) {
+      $this->buildApprovalPipeline($unit);
+      $firstStep = $this->steps()->where('status', 'pending')->orderBy('step_order')->first();
+
+      if ($firstStep && $firstStep->step_type === 'org_level') {
+        $nextStatus = ((int) $firstStep->level?->depth === 1)
+          ? SubmissionStatus::DirReview->value
+          : SubmissionStatus::Submitted->value;
+        $this->update([
+          'status' => $nextStatus,
+          'current_approval_level_id' => $firstStep->organization_level_id,
+        ]);
+      } else {
+        $this->update([
+          'status' => SubmissionStatus::FinalReview->value,
+          'current_approval_level_id' => null,
+        ]);
+      }
+    } else {
+      $this->update(['status' => SubmissionStatus::Submitted->value]);
+    }
+
     AnalyticsCacheService::flushPeriod($this->rkap_period_id);
     Log::info('RKAP Submission submitted', [
         'submission_id' => $this->id,
+        'organization_unit_id' => $this->organization_unit_id,
         'bureau_id' => $this->bureau_id,
         'user_id' => auth()->id(),
         'period_id' => $this->rkap_period_id,
     ]);
+  }
+
+  public function buildApprovalPipeline(OrganizationUnit $unit): void
+  {
+    $this->steps()->delete();
+    $order = 1;
+
+    $ancestors = $unit->ancestors()->sortByDesc('depth');
+    foreach ($ancestors as $anc) {
+      if ($anc->level && $anc->level->requires_approval && $anc->level->is_active) {
+        $this->steps()->create([
+          'step_order' => $order++,
+          'step_type' => 'org_level',
+          'organization_level_id' => $anc->organization_level_id,
+          'organization_unit_id' => $anc->id,
+          'role_name' => $anc->level->approval_role_name,
+          'status' => 'pending',
+        ]);
+      }
+    }
+
+    $this->steps()->create([
+      'step_order' => $order++,
+      'step_type' => 'verifikator',
+      'role_name' => config('rkap.roles.verifikator', 'verifikator'),
+      'status' => 'pending',
+    ]);
+
+    $this->steps()->create([
+      'step_order' => $order++,
+      'step_type' => 'pdir',
+      'role_name' => null,
+      'status' => 'pending',
+    ]);
+  }
+
+  public function currentPendingStep(): ?RkapSubmissionStep
+  {
+    return $this->steps()
+      ->with(['level', 'unit'])
+      ->where('status', 'pending')
+      ->orderBy('step_order')
+      ->first();
+  }
+
+  public function approveCurrentStep(User $user, ?string $comments = null): bool
+  {
+    $step = $this->currentPendingStep();
+    if (!$step || $step->step_type !== 'org_level') {
+      return false;
+    }
+
+    $step->update([
+      'status' => 'approved',
+      'acted_by' => $user->id,
+      'acted_at' => now(),
+      'comments' => $comments,
+    ]);
+
+    $this->approvals()->create([
+      'user_id' => $user->id,
+      'version_number' => $this->current_version,
+      'organization_level_id' => $step->organization_level_id,
+      'organization_unit_id' => $step->organization_unit_id,
+      'role' => $step->role_name ?: ('level_' . ($step->level?->depth ?? 0)),
+      'action' => ApprovalAction::Approved->value,
+      'comments' => $comments,
+    ]);
+
+    $next = $this->currentPendingStep();
+    if ($next && $next->step_type === 'org_level') {
+      $nextStatus = ((int) $next->level?->depth === 1)
+        ? SubmissionStatus::DirReview->value
+        : SubmissionStatus::Submitted->value;
+      $this->update([
+        'status' => $nextStatus,
+        'current_approval_level_id' => $next->organization_level_id,
+      ]);
+    } elseif ($next && $next->step_type === 'verifikator') {
+      $this->update([
+        'status' => SubmissionStatus::FinalReview->value,
+        'current_approval_level_id' => null,
+      ]);
+    } else {
+      $this->update([
+        'status' => SubmissionStatus::PdirReview->value,
+        'current_approval_level_id' => null,
+      ]);
+    }
+
+    AnalyticsCacheService::flushPeriod($this->rkap_period_id);
+
+    return true;
+  }
+
+  public function requestRevisionOnCurrentStep(User $user, ?string $comments = null): bool
+  {
+    $step = $this->currentPendingStep();
+    if (!$step || $step->step_type !== 'org_level') {
+      return false;
+    }
+
+    $step->update([
+      'status' => 'revision_requested',
+      'acted_by' => $user->id,
+      'acted_at' => now(),
+      'comments' => $comments,
+    ]);
+
+    $this->approvals()->create([
+      'user_id' => $user->id,
+      'version_number' => $this->current_version,
+      'organization_level_id' => $step->organization_level_id,
+      'organization_unit_id' => $step->organization_unit_id,
+      'role' => $step->role_name ?: ('level_' . ($step->level?->depth ?? 0)),
+      'action' => ApprovalAction::RevisionRequested->value,
+      'comments' => $comments,
+    ]);
+
+    $this->update(['current_approval_level_id' => null]);
+
+    return true;
   }
 
   public function approveByDept(User $user, ?string $comments = null): void
@@ -398,7 +575,10 @@ class RkapSubmission extends Model
         'new_version' => $this->current_version + 1,
     ]);
     $this->increment('current_version');
-    $this->update(['status' => SubmissionStatus::Draft->value]);
+    $this->update([
+      'status' => SubmissionStatus::Draft->value,
+      'current_approval_level_id' => null,
+    ]);
     AnalyticsCacheService::flushPeriod($this->rkap_period_id);
   }
 
@@ -421,7 +601,13 @@ class RkapSubmission extends Model
     if (!in_array($this->status, SubmissionStatus::values(SubmissionStatus::editableStatuses()))) {
       return false;
     }
-    return $user->bureau_id === $this->bureau_id;
+    if ($this->organization_unit_id) {
+      $userUnit = $user->resolvedOrganizationUnit();
+      if ($userUnit) {
+        return (int) $userUnit->id === (int) $this->organization_unit_id;
+      }
+    }
+    return $this->bureau_id && (int) $user->bureau_id === (int) $this->bureau_id;
   }
 
   public function canBeReviewedBy(User $user): bool
@@ -429,13 +615,32 @@ class RkapSubmission extends Model
     if (!$this->isPeriodOpen()) {
       return false;
     }
-    // Kepala Departemen
-    if ($this->status === SubmissionStatus::Submitted->value && $user->isKepalaDepartemen()) {
-      return $user->department_id === $this->bureau->department_id;
+
+    // Dynamic N-level pending step check when pipeline exists
+    $pendingStep = $this->currentPendingStep();
+    if ($pendingStep && $pendingStep->step_type === 'org_level' && in_array($this->status, [
+      SubmissionStatus::Submitted->value,
+      SubmissionStatus::DirReview->value,
+      SubmissionStatus::DeptApproved->value,
+    ], true)) {
+      if ($pendingStep->role_name && !$user->hasRole($pendingStep->role_name) && !$user->isAdmin()) {
+        return false;
+      }
+      if ($user->isAdmin()) {
+        return true;
+      }
+      $accessible = $user->accessibleUnitIds();
+
+      return $accessible === null || in_array((int) $pendingStep->organization_unit_id, $accessible, true);
     }
-    // Direksi
+
+    // Kepala Departemen (legacy fallback when no steps)
+    if ($this->status === SubmissionStatus::Submitted->value && $user->isKepalaDepartemen()) {
+      return $user->department_id === $this->bureau?->department_id;
+    }
+    // Direksi (legacy fallback)
     if ($this->status === SubmissionStatus::DirReview->value && $user->isDireksi()) {
-      return $user->directorate_id === $this->bureau->department->directorate_id;
+      return $user->directorate_id === $this->bureau?->department?->directorate_id;
     }
     // Verifikator
     if ($this->status === SubmissionStatus::FinalReview->value && $user->isVerifikator()) {
@@ -454,6 +659,15 @@ class RkapSubmission extends Model
 
   public function getStatusLabelAttribute(): string
   {
+    if ($this->status === SubmissionStatus::Submitted->value && $this->current_approval_level_id) {
+      $lvl = $this->relationLoaded('currentApprovalLevel')
+        ? $this->currentApprovalLevel
+        : $this->currentApprovalLevel()->first();
+      if ($lvl && (int) $lvl->depth !== 2) {
+        return __('Review :level', ['level' => $lvl->name]);
+      }
+    }
+
     $enum = SubmissionStatus::tryFrom($this->status);
     return $enum ? $enum->label() : $this->status;
   }

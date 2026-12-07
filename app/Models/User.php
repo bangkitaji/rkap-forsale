@@ -27,6 +27,7 @@ class User extends Authenticatable
         'google_id',
         'avatar',
         'password',
+        'organization_unit_id',
         'bureau_id',
         'department_id',
         'directorate_id',
@@ -66,6 +67,11 @@ class User extends Authenticatable
     }
 
     // ── Organisation Relations ──
+
+    public function organizationUnit(): BelongsTo
+    {
+        return $this->belongsTo(OrganizationUnit::class, 'organization_unit_id');
+    }
 
     public function bureau(): BelongsTo
     {
@@ -143,8 +149,49 @@ class User extends Authenticatable
         return $this->isDireksi() && $this->directorate?->code === config('rkap.finance_directorate_code', 'HF');
     }
 
+    public function resolvedOrganizationUnit(): ?OrganizationUnit
+    {
+        if ($this->organization_unit_id) {
+            return $this->organizationUnit()->with('level')->first();
+        }
+
+        if ($this->bureau_id) {
+            return OrganizationUnit::with('level')->where('legacy_type', 'bureau')->where('legacy_id', $this->bureau_id)->first();
+        }
+        if ($this->department_id) {
+            return OrganizationUnit::with('level')->where('legacy_type', 'department')->where('legacy_id', $this->department_id)->first();
+        }
+        if ($this->directorate_id) {
+            return OrganizationUnit::with('level')->where('legacy_type', 'directorate')->where('legacy_id', $this->directorate_id)->first();
+        }
+
+        return null;
+    }
+
+    /**
+     * Unit IDs visible to this user (null = company-wide visibility).
+     *
+     * @return list<int>|null
+     */
+    public function accessibleUnitIds(): ?array
+    {
+        if ($this->isAdmin() || $this->isVerifikator() || $this->isDirekturUtama() || $this->isDirekturFinance()) {
+            return null;
+        }
+
+        $unit = $this->resolvedOrganizationUnit();
+        if (!$unit) {
+            return [];
+        }
+
+        return $unit->subtreeIds();
+    }
+
     public function getOrganizationNameAttribute(): string
     {
+        if ($this->organizationUnit) {
+            return $this->organizationUnit->name;
+        }
         if ($this->bureau) {
             return $this->bureau->name;
         }

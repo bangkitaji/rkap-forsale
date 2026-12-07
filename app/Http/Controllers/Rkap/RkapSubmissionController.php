@@ -34,17 +34,29 @@ class RkapSubmissionController extends Controller
         $user = $request->user();
         abort_unless($user, 403);
 
-        if (!$user->bureau_id) {
-            abort(403, __('Anda harus terasosiasi dengan Biro untuk membuat pengajuan.'));
+        $userUnit = $user->resolvedOrganizationUnit();
+        $canSubmitByLevel = $userUnit && $userUnit->level?->can_submit_rkap;
+
+        if (!$user->bureau_id && !$canSubmitByLevel) {
+            abort(403, __('Unit organisasi Anda tidak memiliki hak untuk membuat pengajuan RKAP.'));
         }
 
         $exists = RkapSubmission::where('rkap_period_id', $periodId)
-            ->where('bureau_id', $user->bureau_id)
+            ->where(function ($q) use ($user, $userUnit) {
+                if ($userUnit) {
+                    $q->where('organization_unit_id', $userUnit->id);
+                    if ($user->bureau_id) {
+                        $q->orWhere('bureau_id', $user->bureau_id);
+                    }
+                } else {
+                    $q->where('bureau_id', $user->bureau_id);
+                }
+            })
             ->exists();
 
         if ($exists) {
             return redirect()->route('rkap-submissions')
-                ->with('error', __('Biro Anda sudah membuat pengajuan RKAP untuk periode ini.'));
+                ->with('error', __('Unit Anda sudah membuat pengajuan RKAP untuk periode ini.'));
         }
 
         return Inertia::render('Rkap/SubmissionForm', $query->formData($user, $periodId, null));
@@ -119,12 +131,18 @@ class RkapSubmissionController extends Controller
         abort_unless($user, 403);
 
         $query = RkapSubmission::query()->where('id', $id);
-        if ($user->isKepalaBiro()) {
-            $query->where('bureau_id', $user->bureau_id);
-        } elseif ($user->isKepalaDepartemen()) {
-            $query->whereHas('bureau', fn ($b) => $b->where('department_id', $user->department_id));
-        } elseif ($user->isDireksi() && !$user->isDirekturFinance()) {
-            $query->whereHas('bureau.department', fn ($d) => $d->where('directorate_id', $user->directorate_id));
+        $accessibleUnitIds = $user->accessibleUnitIds();
+        if ($accessibleUnitIds !== null) {
+            $query->where(function ($q) use ($accessibleUnitIds, $user) {
+                $q->whereIn('organization_unit_id', $accessibleUnitIds);
+                if ($user->isKepalaBiro() && $user->bureau_id) {
+                    $q->orWhere('bureau_id', $user->bureau_id);
+                } elseif ($user->isKepalaDepartemen() && $user->department_id) {
+                    $q->orWhereHas('bureau', fn ($b) => $b->where('department_id', $user->department_id));
+                } elseif ($user->isDireksi() && !$user->isDirekturFinance() && $user->directorate_id) {
+                    $q->orWhereHas('bureau.department', fn ($d) => $d->where('directorate_id', $user->directorate_id));
+                }
+            });
         }
 
         $submission = $query->first();

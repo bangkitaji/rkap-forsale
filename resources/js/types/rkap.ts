@@ -7,6 +7,9 @@ export interface RkapSubmissionSummaryRow {
   bureau_code: string;
   department_name: string;
   directorate_name: string;
+  unit_code?: string;
+  unit_name?: string;
+  unit_chain?: Array<{ id: number; code: string; name: string; level_name: string; depth: number }>;
   creator_name: string;
   status: string;
   status_label: string;

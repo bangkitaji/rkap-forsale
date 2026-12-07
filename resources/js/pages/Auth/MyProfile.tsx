@@ -36,6 +36,7 @@ interface ProfileData {
   bureau_name: string;
   department_name: string;
   directorate_name: string;
+  org_chain?: Array<{ id: number; code: string; name: string; level_name: string; depth: number }>;
   role_name: string;
   has_local_password?: boolean;
   google_linked?: boolean;
@@ -199,18 +200,29 @@ export default function MyProfile({ activeTab, profile }: MyProfileProps) {
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label className="text-muted-foreground">{orgLabels.level_1}</Label>
-                        <Input value={profile.directorate_name} readOnly />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-muted-foreground">{orgLabels.level_2}</Label>
-                        <Input value={profile.department_name} readOnly />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-muted-foreground">{orgLabels.level_3}</Label>
-                        <Input value={profile.bureau_name} readOnly />
-                      </div>
+                      {profile.org_chain && profile.org_chain.length > 0 ? (
+                        profile.org_chain.map((node) => (
+                          <div key={node.id} className="space-y-1.5">
+                            <Label className="text-muted-foreground">{node.level_name}</Label>
+                            <Input value={`${node.code} — ${node.name}`} readOnly />
+                          </div>
+                        ))
+                      ) : (
+                        <>
+                          <div className="space-y-1.5">
+                            <Label className="text-muted-foreground">{orgLabels.level_1}</Label>
+                            <Input value={profile.directorate_name} readOnly />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-muted-foreground">{orgLabels.level_2}</Label>
+                            <Input value={profile.department_name} readOnly />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-muted-foreground">{orgLabels.level_3}</Label>
+                            <Input value={profile.bureau_name} readOnly />
+                          </div>
+                        </>
+                      )}
                       <div className="space-y-1.5">
                         <Label className="text-muted-foreground">{t('Job Position')}</Label>
                         <Input value={profile.position} readOnly />

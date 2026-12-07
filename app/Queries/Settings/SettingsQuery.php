@@ -13,10 +13,13 @@ use App\Models\CoaGroup;
 use App\Models\Department;
 use App\Models\DifferenceGroup;
 use App\Models\Directorate;
+use App\Models\OrganizationLevel;
+use App\Models\OrganizationUnit;
 use App\Models\ReportGroup;
 use App\Models\Satuan;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -24,7 +27,13 @@ class SettingsQuery
 {
     public function users(string $search = '', int $perPage = 10): array
     {
-        $users = User::with(['roles:id,name', 'bureau:id,name,code', 'department:id,name,code', 'directorate:id,name,code'])
+        $users = User::with([
+            'roles:id,name',
+            'organizationUnit.level:id,depth,name',
+            'bureau:id,name,code',
+            'department:id,name,code',
+            'directorate:id,name,code',
+        ])
             ->search('name|email', $search)
             ->orderBy('name')
             ->paginate($perPage)
@@ -36,6 +45,9 @@ class SettingsQuery
                 'name' => $u->name,
                 'email' => $u->email,
                 'position' => $u->position,
+                'organization_unit_id' => $u->organization_unit_id,
+                'organization_unit_name' => $u->organizationUnit?->name ?? $u->organization_name,
+                'organization_unit_path' => $u->organizationUnit?->path,
                 'bureau_id' => $u->bureau_id,
                 'department_id' => $u->department_id,
                 'directorate_id' => $u->directorate_id,
@@ -48,10 +60,19 @@ class SettingsQuery
             ];
         });
 
+        $orgLevels = Schema::hasTable('organization_levels')
+            ? OrganizationLevel::active()->ordered()->get(['id', 'depth', 'code', 'name', 'can_submit_rkap', 'requires_approval', 'is_summary_level'])
+            : collect();
+        $orgUnits = Schema::hasTable('organization_units')
+            ? OrganizationUnit::active()->orderBy('depth')->orderBy('code')->get(['id', 'organization_level_id', 'parent_id', 'code', 'name', 'depth', 'path'])
+            : collect();
+
         return [
             'tab' => 'users',
             'users' => $users,
             'roles' => Role::orderBy('name')->get(['id', 'name']),
+            'orgLevels' => $orgLevels,
+            'orgUnits' => $orgUnits,
             'bureaus' => Bureau::active()->orderBy('name')->get(['id', 'department_id', 'code', 'name']),
             'departments' => Department::active()->orderBy('name')->get(['id', 'directorate_id', 'code', 'name']),
             'directorates' => Directorate::active()->orderBy('name')->get(['id', 'code', 'name']),
@@ -91,6 +112,64 @@ class SettingsQuery
             'tab' => 'permissions',
             'permissions' => $permissions,
             'filters' => ['search' => $search],
+        ];
+    }
+
+    public function organizationUnits(?int $levelId = null, string $view = 'units', string $search = '', int $perPage = 15): array
+    {
+        $levels = OrganizationLevel::withCount('units')->ordered()->get();
+        $activeLevel = $levelId
+            ? $levels->firstWhere('id', $levelId)
+            : $levels->first();
+
+        $unitsQuery = OrganizationUnit::with(['level:id,depth,name', 'parent:id,code,name,depth'])
+            ->withCount(['children', 'users', 'rkapSubmissions'])
+            ->search('name|code', $search);
+
+        if ($view === 'tree') {
+            $allUnits = $unitsQuery->orderBy('depth')->orderBy('code')->get();
+            $paginatedUnits = null;
+        } else {
+            if ($activeLevel) {
+                $unitsQuery->where('organization_level_id', $activeLevel->id);
+            }
+            $paginatedUnits = $unitsQuery->orderBy('code')->paginate($perPage)->withQueryString();
+            $allUnits = null;
+        }
+
+        $parentOptions = OrganizationUnit::active()
+            ->when($activeLevel && $activeLevel->depth > 1, fn ($q) => $q->where('depth', $activeLevel->depth - 1))
+            ->orderBy('depth')
+            ->orderBy('code')
+            ->get(['id', 'organization_level_id', 'parent_id', 'code', 'name', 'depth']);
+
+        $allActiveUnits = OrganizationUnit::active()
+            ->orderBy('depth')
+            ->orderBy('code')
+            ->get(['id', 'organization_level_id', 'parent_id', 'code', 'name', 'depth']);
+
+        return [
+            'tab' => $view === 'tree' ? 'tree' : 'units',
+            'levels' => $levels,
+            'activeLevelId' => $activeLevel?->id,
+            'units' => $paginatedUnits,
+            'treeUnits' => $allUnits,
+            'parentOptions' => $parentOptions,
+            'allUnits' => $allActiveUnits,
+            'roles' => Role::orderBy('name')->pluck('name')->values()->all(),
+            'orgLabelMeta' => $this->orgLabelMeta(),
+            'filters' => ['search' => $search],
+        ];
+    }
+
+    public function organizationLevels(): array
+    {
+        return [
+            'tab' => 'levels',
+            'levels' => OrganizationLevel::withCount('units')->ordered()->get(),
+            'roles' => Role::orderBy('name')->pluck('name')->values()->all(),
+            'orgLabelMeta' => $this->orgLabelMeta(),
+            'filters' => ['search' => ''],
         ];
     }
 

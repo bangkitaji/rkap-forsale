@@ -11,6 +11,8 @@ class BudgetTransfer extends Model
 {
     protected $fillable = [
         'rkap_period_id',
+        'source_unit_id',
+        'target_unit_id',
         'source_bureau_id',
         'target_bureau_id',
         'source_submission_id',
@@ -46,6 +48,16 @@ class BudgetTransfer extends Model
     public function period(): BelongsTo
     {
         return $this->belongsTo(RkapPeriod::class, 'rkap_period_id');
+    }
+
+    public function sourceUnit(): BelongsTo
+    {
+        return $this->belongsTo(OrganizationUnit::class, 'source_unit_id');
+    }
+
+    public function targetUnit(): BelongsTo
+    {
+        return $this->belongsTo(OrganizationUnit::class, 'target_unit_id');
     }
 
     public function sourceBureau(): BelongsTo

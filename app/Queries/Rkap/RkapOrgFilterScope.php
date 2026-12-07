@@ -5,7 +5,10 @@ namespace App\Queries\Rkap;
 use App\Models\Bureau;
 use App\Models\Department;
 use App\Models\Directorate;
+use App\Models\OrganizationLevel;
+use App\Models\OrganizationUnit;
 use App\Models\User;
+use App\Services\OrgTreeService;
 
 class RkapOrgFilterScope
 {
@@ -133,5 +136,84 @@ class RkapOrgFilterScope
         }
 
         return $defaultAllForAdmin ? Bureau::pluck('id')->map(fn ($v) => (int) $v)->all() : [];
+    }
+
+    /**
+     * Build dynamic N-level filter options constrained by user scope and upper-level selections.
+     *
+     * @param array<int, int|null> $selectedByDepth
+     * @return array<int, array{level_id: int, depth: int, name: string, options: list<array{id: int, code: string, name: string, parent_id: int|null}>}>
+     */
+    public static function dynamicFilterOptions(User $user, array $selectedByDepth = []): array
+    {
+        $levels = OrgTreeService::levels();
+        $accessible = $user->accessibleUnitIds();
+        $userUnit = $user->resolvedOrganizationUnit();
+        $result = [];
+
+        foreach ($levels as $lvl) {
+            $depth = (int) $lvl->depth;
+            $q = OrganizationUnit::active()->where('organization_level_id', $lvl->id)->orderBy('code');
+
+            if ($accessible !== null) {
+                $userChain = $userUnit ? $userUnit->pathIds() : [];
+                $allowedAtDepth = array_values(array_unique(array_merge($accessible, $userChain)));
+                $q->whereIn('id', $allowedAtDepth ?: [-1]);
+            }
+
+            if ($depth > 1 && !empty($selectedByDepth[$depth - 1])) {
+                $q->where('parent_id', (int) $selectedByDepth[$depth - 1]);
+            }
+
+            $result[] = [
+                'level_id' => (int) $lvl->id,
+                'depth' => $depth,
+                'name' => (string) $lvl->name,
+                'options' => $q->get(['id', 'code', 'name', 'parent_id'])->map(fn ($u) => [
+                    'id' => (int) $u->id,
+                    'code' => (string) $u->code,
+                    'name' => (string) $u->name,
+                    'parent_id' => $u->parent_id ? (int) $u->parent_id : null,
+                ])->values()->all(),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Resolve target organization_unit_ids for N-level filters + user scope.
+     *
+     * @param array<int, int|null> $selectedByDepth
+     * @return list<int>|null null means all units (company-wide)
+     */
+    public static function targetUnitIds(User $user, array $selectedByDepth = []): ?array
+    {
+        // Find deepest selected unit in filter chain
+        $deepestSelectedId = null;
+        if (!empty($selectedByDepth)) {
+            krsort($selectedByDepth);
+            foreach ($selectedByDepth as $unitId) {
+                if (!empty($unitId)) {
+                    $deepestSelectedId = (int) $unitId;
+                    break;
+                }
+            }
+        }
+
+        $accessible = $user->accessibleUnitIds();
+        if ($deepestSelectedId) {
+            $selectedUnit = OrganizationUnit::find($deepestSelectedId);
+            if (!$selectedUnit) {
+                return [];
+            }
+            $subtree = $selectedUnit->subtreeIds();
+
+            return $accessible === null
+                ? $subtree
+                : array_values(array_intersect($subtree, $accessible));
+        }
+
+        return $accessible;
     }
 }

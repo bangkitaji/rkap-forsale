@@ -78,8 +78,19 @@ Route::middleware(['auth'])->group(function () {
     Route::put('/settings/user-management/permissions/{id}', [\App\Http\Controllers\Settings\UserManagementController::class, 'updatePermission']);
     Route::delete('/settings/user-management/permissions/{id}', [\App\Http\Controllers\Settings\UserManagementController::class, 'destroyPermission']);
 
-    // Organization hierarchy
-    Route::get('/settings/organization', [\App\Http\Controllers\Settings\OrganizationController::class, 'directorates'])->name('settings-organization');
+    // Organization hierarchy (N-level dynamic + legacy 3-level routes)
+    Route::get('/settings/organization', [\App\Http\Controllers\Settings\OrganizationController::class, 'units'])->name('settings-organization');
+    Route::get('/settings/organization/units', [\App\Http\Controllers\Settings\OrganizationController::class, 'units'])->name('settings-organization-units');
+    Route::post('/settings/organization/units', [\App\Http\Controllers\Settings\OrganizationController::class, 'storeUnit']);
+    Route::put('/settings/organization/units/{id}', [\App\Http\Controllers\Settings\OrganizationController::class, 'updateUnit']);
+    Route::patch('/settings/organization/units/{id}/toggle', [\App\Http\Controllers\Settings\OrganizationController::class, 'toggleUnit']);
+    Route::delete('/settings/organization/units/{id}', [\App\Http\Controllers\Settings\OrganizationController::class, 'destroyUnit']);
+
+    Route::get('/settings/organization/levels', [\App\Http\Controllers\Settings\OrganizationController::class, 'levels'])->name('settings-organization-levels');
+    Route::post('/settings/organization/levels', [\App\Http\Controllers\Settings\OrganizationController::class, 'storeLevel']);
+    Route::put('/settings/organization/levels/{id}', [\App\Http\Controllers\Settings\OrganizationController::class, 'updateLevel']);
+    Route::delete('/settings/organization/levels/{id}', [\App\Http\Controllers\Settings\OrganizationController::class, 'destroyLevel']);
+
     Route::get('/settings/organization/directorates', [\App\Http\Controllers\Settings\OrganizationController::class, 'directorates'])->name('settings-organization-directorates');
     Route::post('/settings/organization/directorates', [\App\Http\Controllers\Settings\OrganizationController::class, 'storeDirectorate']);
     Route::put('/settings/organization/directorates/{id}', [\App\Http\Controllers\Settings\OrganizationController::class, 'updateDirectorate']);

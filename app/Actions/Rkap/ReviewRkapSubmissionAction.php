@@ -5,12 +5,14 @@ namespace App\Actions\Rkap;
 use App\Models\Activity;
 use App\Models\Coa;
 use App\Models\Department;
+use App\Models\OrganizationUnit;
 use App\Models\RkapBudgetItem;
 use App\Models\RkapSubmission;
 use App\Models\RkapWorkPlan;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WorkPlan;
+use App\Services\OrgTreeService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -34,21 +36,56 @@ class ReviewRkapSubmissionAction
             }
 
             if (($user->isPresidentDirector() || $user->isDirekturFinance()) && $submission->status === 'pdir_review') {
-                $activeDeptCount = Department::active()->count();
-                $verifiedDeptCount = RkapSubmission::where('rkap_period_id', $submission->rkap_period_id)
-                    ->whereIn('status', ['pdir_review', 'approved'])
-                    ->whereHas('bureau.department', fn ($q) => $q->where('is_active', true))
-                    ->join('bureaus', 'rkap_submissions.bureau_id', '=', 'bureaus.id')
-                    ->select('bureaus.department_id')
-                    ->distinct()
-                    ->count('bureaus.department_id');
+                $summaryLevel = OrgTreeService::summaryLevel();
+                if ($summaryLevel) {
+                    $summaryUnits = OrganizationUnit::active()->where('organization_level_id', $summaryLevel->id)->get();
+                    $verifiedSubUnitIds = RkapSubmission::where('rkap_period_id', $submission->rkap_period_id)
+                        ->whereIn('status', ['pdir_review', 'approved'])
+                        ->whereNotNull('organization_unit_id')
+                        ->pluck('organization_unit_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
 
-                if ($verifiedDeptCount < $activeDeptCount) {
-                    throw ValidationException::withMessages([
-                        'submission' => __('Gagal menyetujui: Belum semua departemen menyelesaikan pengajuan RKAP yang terverifikasi.'),
-                    ]);
+                    $verifiedCount = 0;
+                    foreach ($summaryUnits as $sUnit) {
+                        $subtree = $sUnit->subtreeIds();
+                        if (!empty(array_intersect($subtree, $verifiedSubUnitIds))) {
+                            $verifiedCount++;
+                        }
+                    }
+
+                    if ($verifiedCount < $summaryUnits->count()) {
+                        throw ValidationException::withMessages([
+                            'submission' => __('Gagal menyetujui: Belum semua :unit menyelesaikan pengajuan RKAP yang terverifikasi.', [
+                                'unit' => strtolower($summaryLevel->name),
+                            ]),
+                        ]);
+                    }
+                } else {
+                    $activeDeptCount = Department::active()->count();
+                    $verifiedDeptCount = RkapSubmission::where('rkap_period_id', $submission->rkap_period_id)
+                        ->whereIn('status', ['pdir_review', 'approved'])
+                        ->whereHas('bureau.department', fn ($q) => $q->where('is_active', true))
+                        ->join('bureaus', 'rkap_submissions.bureau_id', '=', 'bureaus.id')
+                        ->select('bureaus.department_id')
+                        ->distinct()
+                        ->count('bureaus.department_id');
+
+                    if ($verifiedDeptCount < $activeDeptCount) {
+                        throw ValidationException::withMessages([
+                            'submission' => __('Gagal menyetujui: Belum semua departemen menyelesaikan pengajuan RKAP yang terverifikasi.'),
+                        ]);
+                    }
                 }
             }
+        }
+
+        // Dynamic N-level org step approval if pending
+        $pendingStep = $submission->currentPendingStep();
+        if ($pendingStep && $pendingStep->step_type === 'org_level' && in_array($submission->status, ['submitted', 'dir_review', 'dept_approved'], true)) {
+            $submission->approveCurrentStep($user, $comments);
+
+            return;
         }
 
         match (true) {
@@ -97,6 +134,14 @@ class ReviewRkapSubmissionAction
                     'activities' => __('Gagal meminta revisi: Minimal harus ada satu kegiatan yang ditolak.'),
                 ]);
             }
+        }
+
+        $pendingStep = $submission->currentPendingStep();
+        if ($pendingStep && $pendingStep->step_type === 'org_level' && in_array($submission->status, ['submitted', 'dir_review', 'dept_approved'], true)) {
+            $submission->requestRevisionOnCurrentStep($user, $reason);
+            $submission->revise();
+
+            return;
         }
 
         match (true) {

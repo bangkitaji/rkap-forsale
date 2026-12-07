@@ -3,9 +3,11 @@
 namespace App\Queries\Rkap;
 
 use App\Models\Department;
+use App\Models\OrganizationUnit;
 use App\Models\RkapPeriod;
 use App\Models\RkapSubmission;
 use App\Models\User;
+use App\Services\OrgTreeService;
 use Illuminate\Support\Facades\DB;
 
 class RkapDashboardQuery
@@ -156,13 +158,25 @@ class RkapDashboardQuery
 
     private function applyUserScope($query, User $user): void
     {
-        if ($user->isKepalaBiro()) {
-            $query->where('bureau_id', $user->bureau_id);
-        } elseif ($user->isKepalaDepartemen()) {
-            $query->whereHas('bureau', fn ($b) => $b->where('department_id', $user->department_id));
-        } elseif ($user->isDireksi() && !$user->isDirekturFinance()) {
-            $query->whereHas('bureau.department', fn ($d) => $d->where('directorate_id', $user->directorate_id));
+        $accessibleUnits = $user->accessibleUnitIds();
+        if ($accessibleUnits === null) {
+            return;
         }
+
+        $query->where(function ($q) use ($accessibleUnits, $user) {
+            if (!empty($accessibleUnits)) {
+                $q->whereIn('organization_unit_id', $accessibleUnits);
+            }
+            if ($user->isKepalaBiro() && $user->bureau_id) {
+                $q->orWhere('bureau_id', $user->bureau_id);
+            } elseif ($user->isKepalaDepartemen() && $user->department_id) {
+                $q->orWhereHas('bureau', fn ($b) => $b->where('department_id', $user->department_id));
+            } elseif ($user->isDireksi() && !$user->isDirekturFinance() && $user->directorate_id) {
+                $q->orWhereHas('bureau.department', fn ($d) => $d->where('directorate_id', $user->directorate_id));
+            } elseif (empty($accessibleUnits)) {
+                $q->whereRaw('1 = 0');
+            }
+        });
     }
 
     private function resolveMyActions(User $user)

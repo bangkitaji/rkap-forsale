@@ -3,6 +3,7 @@ import { router } from '@inertiajs/react';
 import { ChevronDown, ChevronRight, Download, Save, Search } from 'lucide-react';
 import type { OrgOption } from '@/types/rkap';
 import { AppLayout } from '@/layouts/AppLayout';
+import { OrgFilterBar, type DynamicFilterLevel } from '@/components/rkap/OrgFilterBar';
 import { formatCompactIdr, formatIdr } from '@/lib/currency';
 import { useOrgLabels } from '@/hooks/use-org-labels';
 import { useTrans } from '@/lib/i18n';
@@ -39,10 +40,12 @@ interface TrendProps {
     directorateId: number | null;
     departmentId: number | null;
     bureauId: number | null;
+    unitFilters?: Record<number, number>;
     search: string;
     filterStatus: 'all' | 'filled' | 'unfilled';
     filterSummaryStatus: string[];
   };
+  dynamicFilterLevels?: DynamicFilterLevel[];
   directorateOptions: OrgOption[];
   departmentOptions: OrgOption[];
   bureauOptions: OrgOption[];
@@ -88,6 +91,7 @@ export default function Trend({
   currentPeriod,
   proposalPeriod,
   filters,
+  dynamicFilterLevels = [],
   directorateOptions,
   departmentOptions,
   bureauOptions,
@@ -175,46 +179,63 @@ export default function Trend({
         {/* Filters */}
         <Card>
           <CardContent className="p-4 flex flex-wrap items-center gap-3">
-            <select
-              value={filters.directorateId ?? ''}
-              onChange={(e) =>
-                visitWith({ directorateId: e.target.value, departmentId: '', bureauId: '' })
-              }
-              className="h-9 rounded-lg border border-border bg-card px-3 text-xs"
-            >
-              <option value="">{t('Semua :unit', { unit: lvl1 })}</option>
-              {directorateOptions.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+            {dynamicFilterLevels.length > 0 ? (
+              <OrgFilterBar
+                levels={dynamicFilterLevels}
+                values={filters.unitFilters ?? {}}
+                onChange={(nextUnitFilters) =>
+                  visitWith({
+                    directorateId: '',
+                    departmentId: '',
+                    bureauId: '',
+                    unitFilters: nextUnitFilters,
+                  })
+                }
+              />
+            ) : (
+              <>
+                <select
+                  value={filters.directorateId ?? ''}
+                  onChange={(e) =>
+                    visitWith({ directorateId: e.target.value, departmentId: '', bureauId: '' })
+                  }
+                  className="h-9 rounded-lg border border-border bg-card px-3 text-xs"
+                >
+                  <option value="">{t('Semua :unit', { unit: lvl1 })}</option>
+                  {directorateOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
 
-            <select
-              value={filters.departmentId ?? ''}
-              onChange={(e) => visitWith({ departmentId: e.target.value, bureauId: '' })}
-              className="h-9 rounded-lg border border-border bg-card px-3 text-xs"
-            >
-              <option value="">{t('Semua :unit', { unit: lvl2 })}</option>
-              {departmentOptions.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+                <select
+                  value={filters.departmentId ?? ''}
+                  onChange={(e) => visitWith({ departmentId: e.target.value, bureauId: '' })}
+                  className="h-9 rounded-lg border border-border bg-card px-3 text-xs"
+                >
+                  <option value="">{t('Semua :unit', { unit: lvl2 })}</option>
+                  {departmentOptions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
 
-            <select
-              value={filters.bureauId ?? ''}
-              onChange={(e) => visitWith({ bureauId: e.target.value })}
-              className="h-9 rounded-lg border border-border bg-card px-3 text-xs"
-            >
-              <option value="">{t('Semua :unit', { unit: lvl3 })}</option>
-              {bureauOptions.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+                <select
+                  value={filters.bureauId ?? ''}
+                  onChange={(e) => visitWith({ bureauId: e.target.value })}
+                  className="h-9 rounded-lg border border-border bg-card px-3 text-xs"
+                >
+                  <option value="">{t('Semua :unit', { unit: lvl3 })}</option>
+                  {bureauOptions.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </CardContent>
         </Card>
 

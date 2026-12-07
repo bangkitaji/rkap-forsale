@@ -64,6 +64,8 @@ class NavigationService
         'settings-user-management-roles',
         'settings-user-management-permissions',
         'settings-organization',
+        'settings-organization-levels',
+        'settings-organization-units',
         'settings-organization-directorates',
         'settings-organization-departments',
         'settings-organization-bureaus',
