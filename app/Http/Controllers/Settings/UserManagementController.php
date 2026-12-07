@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Actions\Settings\SettingsActions;
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Queries\Settings\SettingsQuery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,10 +43,15 @@ class UserManagementController extends Controller
 
     public function storeUser(Request $request): RedirectResponse
     {
+        $ssoOnly = $request->boolean('sso_only');
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
-            'password' => ['required', Password::min(8)->mixedCase()->numbers()],
+            'sso_only' => 'sometimes|boolean',
+            'password' => $ssoOnly
+                ? ['nullable', 'string']
+                : ['required', Password::min(8)->mixedCase()->numbers()],
             'roles' => 'nullable|array',
             'roles.*' => 'string|exists:roles,name',
             'organization_type' => 'nullable|in:bureau,department,directorate',
@@ -62,10 +68,17 @@ class UserManagementController extends Controller
 
     public function updateUser(Request $request, int $id): RedirectResponse
     {
+        $ssoOnly = $request->boolean('sso_only');
+        $targetUser = User::findOrFail($id);
+        $needsInitialPassword = !$ssoOnly && !$targetUser->hasLocalPassword();
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($id)],
-            'password' => ['nullable', Password::min(8)->mixedCase()->numbers()],
+            'sso_only' => 'sometimes|boolean',
+            'password' => $ssoOnly
+                ? ['nullable', 'string']
+                : [$needsInitialPassword ? 'required' : 'nullable', Password::min(8)->mixedCase()->numbers()],
             'roles' => 'nullable|array',
             'roles.*' => 'string|exists:roles,name',
             'organization_type' => 'nullable|in:bureau,department,directorate',

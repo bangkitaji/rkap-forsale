@@ -4,6 +4,7 @@ namespace App\Actions\Settings;
 
 use App\Helpers\BrandHelper;
 use App\Helpers\OrgLabelHelper;
+use App\Helpers\SsoHelper;
 use App\Models\Bureau;
 use App\Models\CashflowGroup;
 use App\Models\CdsGroup;
@@ -45,7 +46,10 @@ class SettingsActions
             $payload['directorate_id'] = (int) $data['directorate_id'];
         }
 
-        if (!empty($data['password'])) {
+        if (!empty($data['sso_only'])) {
+            $payload['password'] = null;
+            $payload['must_change_password'] = false;
+        } elseif (!empty($data['password'])) {
             $payload['password'] = Hash::make($data['password']);
             $payload['must_change_password'] = true;
         }
@@ -263,6 +267,16 @@ class SettingsActions
             OrgLabelHelper::KEY_LEVEL_3,
         ])->delete();
         Setting::clearCache();
+    }
+
+    public function saveSsoSettings(array $data): void
+    {
+        SsoHelper::saveSettings($data);
+    }
+
+    public function resetSsoSettings(): void
+    {
+        SsoHelper::resetToEnv();
     }
 
     public function saveReportGroup(?int $id, array $data): ReportGroup

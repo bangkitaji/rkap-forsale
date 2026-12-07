@@ -30,6 +30,8 @@ class ProfileController extends Controller
                 'department_name' => $user->department?->name ?? '-',
                 'directorate_name' => $user->directorate?->name ?? '-',
                 'role_name' => $user->roles->pluck('name')->implode(', ') ?: 'User',
+                'has_local_password' => $user->hasLocalPassword(),
+                'google_linked' => !empty($user->google_id),
             ],
         ]);
     }
@@ -37,15 +39,18 @@ class ProfileController extends Controller
     public function updateProfile(Request $request): RedirectResponse
     {
         $user = $request->user();
+        $isGoogleLinked = !empty($user->google_id);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email,' . $user->id],
+            'email' => $isGoogleLinked
+                ? ['nullable', 'string', 'email', 'max:255']
+                : ['required', 'string', 'email', 'max:255', 'unique:users,email,' . $user->id],
         ]);
 
         $user->update([
             'name' => $validated['name'],
-            'email' => $validated['email'],
+            'email' => $isGoogleLinked ? $user->email : $validated['email'],
         ]);
 
         return redirect()
@@ -56,13 +61,14 @@ class ProfileController extends Controller
     public function updatePassword(Request $request): RedirectResponse
     {
         $user = $request->user();
+        $hasLocalPassword = $user->hasLocalPassword();
 
         $validated = $request->validate([
-            'current_password' => ['required', 'string'],
+            'current_password' => $hasLocalPassword ? ['required', 'string'] : ['nullable', 'string'],
             'new_password' => ['required', 'string', 'confirmed', Password::min(8)],
         ]);
 
-        if (!Hash::check($validated['current_password'], $user->password)) {
+        if ($hasLocalPassword && !Hash::check((string) $validated['current_password'], (string) $user->password)) {
             throw ValidationException::withMessages([
                 'current_password' => __('Password saat ini tidak cocok.'),
             ]);

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Helpers\SsoHelper;
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +23,10 @@ class LoginController extends Controller
             return redirect('/');
         }
 
-        return Inertia::render('Auth/Login');
+        return Inertia::render('Auth/Login', [
+            'googleSsoEnabled' => SsoHelper::isGoogleReady(),
+            'googleWorkspaceDomains' => SsoHelper::allowedDomains(),
+        ]);
     }
 
     public function store(Request $request): Response
@@ -42,12 +47,21 @@ class LoginController extends Controller
             ]);
         }
 
+        $existingUser = User::whereRaw('LOWER(email) = ?', [Str::lower($credentials['email'])])->first();
+        if ($existingUser && !$existingUser->hasLocalPassword()) {
+            throw ValidationException::withMessages([
+                'email' => __('Akun ini menggunakan login Google Workspace. Silakan klik tombol Masuk dengan Google.'),
+            ]);
+        }
+
         $remember = (bool) ($credentials['remember'] ?? false);
 
         if (Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']], $remember)) {
             RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
+            $request->session()->put('auth_method', 'password');
             Auth::logoutOtherDevices($credentials['password']);
+            $request->user()?->forceFill(['last_login_at' => now()])->save();
 
             $intendedUrl = redirect()->intended('/')->getTargetUrl();
 

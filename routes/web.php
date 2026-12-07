@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\I18nController;
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\ProfileController;
 use App\Http\Controllers\Analytics\BalanceSheetController;
@@ -127,6 +128,15 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/settings/brand/logo/{type}', [\App\Http\Controllers\Settings\SystemSettingsController::class, 'resetBrandLogo'])
       ->middleware('permission:settings.show');
     Route::post('/settings/brand/reset-all', [\App\Http\Controllers\Settings\SystemSettingsController::class, 'resetAllBrand'])
+      ->middleware('permission:settings.show');
+
+    // Google Workspace SSO settings
+    Route::get('/settings/sso', [\App\Http\Controllers\Settings\SystemSettingsController::class, 'sso'])
+      ->name('settings-sso')
+      ->middleware('permission:settings.show');
+    Route::put('/settings/sso/google', [\App\Http\Controllers\Settings\SystemSettingsController::class, 'updateSso'])
+      ->middleware('permission:settings.show');
+    Route::delete('/settings/sso/google', [\App\Http\Controllers\Settings\SystemSettingsController::class, 'resetSso'])
       ->middleware('permission:settings.show');
   });
 
@@ -469,6 +479,8 @@ Route::middleware(['auth'])->group(function () {
 // authentication (Inertia + React 19)
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('auth.google.redirect');
+Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
 
 // Cached i18n dictionary endpoint for React frontend
 Route::get('/i18n/{locale}.json', I18nController::class)

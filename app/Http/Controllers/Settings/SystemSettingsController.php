@@ -110,6 +110,41 @@ class SystemSettingsController extends Controller
         return back()->with('success', __('Seluruh pengaturan brand dikembalikan ke default (.env)!'));
     }
 
+    public function sso(): Response
+    {
+        return Inertia::render('Settings/SsoSettings', $this->query->sso());
+    }
+
+    public function updateSso(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'google_enabled' => 'required|boolean',
+            'client_id' => 'nullable|string|max:255|required_if:google_enabled,true',
+            'client_secret' => 'nullable|string|max:255',
+            'redirect_uri' => 'nullable|string|max:500',
+            'allowed_domains' => 'nullable|string|max:500',
+        ], [
+            'client_id.required_if' => __('Google Client ID wajib diisi saat SSO diaktifkan.'),
+        ]);
+
+        if (!empty($validated['google_enabled']) && trim((string) ($validated['client_secret'] ?? '')) === '' && !\App\Helpers\SsoHelper::hasClientSecret()) {
+            return back()->withErrors([
+                'client_secret' => __('Google Client Secret wajib diisi saat mengaktifkan SSO pertama kali.'),
+            ])->withInput();
+        }
+
+        $this->actions->saveSsoSettings($validated);
+
+        return back()->with('success', __('Pengaturan SSO Google Workspace berhasil disimpan!'));
+    }
+
+    public function resetSso(): RedirectResponse
+    {
+        $this->actions->resetSsoSettings();
+
+        return back()->with('success', __('Pengaturan SSO Google Workspace dikembalikan ke default (.env)!'));
+    }
+
     public function dataMigration(): Response
     {
         return Inertia::render('Settings/DataMigrationUpload', [

@@ -24,12 +24,15 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'email',
+        'google_id',
+        'avatar',
         'password',
         'bureau_id',
         'department_id',
         'directorate_id',
         'position',
         'must_change_password',
+        'last_login_at',
     ];
 
     /**
@@ -51,9 +54,15 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'last_login_at' => 'datetime',
             'password' => 'hashed',
             'must_change_password' => 'boolean',
         ];
+    }
+
+    public function hasLocalPassword(): bool
+    {
+        return !empty($this->password);
     }
 
     // ── Organisation Relations ──

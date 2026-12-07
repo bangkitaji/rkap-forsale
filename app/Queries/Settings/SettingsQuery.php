@@ -4,6 +4,7 @@ namespace App\Queries\Settings;
 
 use App\Helpers\BrandHelper;
 use App\Helpers\OrgLabelHelper;
+use App\Helpers\SsoHelper;
 use App\Models\Bureau;
 use App\Models\CashflowGroup;
 use App\Models\CdsGroup;
@@ -23,13 +24,33 @@ class SettingsQuery
 {
     public function users(string $search = '', int $perPage = 10): array
     {
+        $users = User::with(['roles:id,name', 'bureau:id,name,code', 'department:id,name,code', 'directorate:id,name,code'])
+            ->search('name|email', $search)
+            ->orderBy('name')
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $users->getCollection()->transform(function (User $u) {
+            return [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'position' => $u->position,
+                'bureau_id' => $u->bureau_id,
+                'department_id' => $u->department_id,
+                'directorate_id' => $u->directorate_id,
+                'google_linked' => !empty($u->google_id),
+                'has_local_password' => $u->hasLocalPassword(),
+                'roles' => $u->roles->map(fn ($r) => ['id' => $r->id, 'name' => $r->name])->values()->all(),
+                'bureau' => $u->bureau ? ['id' => $u->bureau->id, 'code' => $u->bureau->code, 'name' => $u->bureau->name] : null,
+                'department' => $u->department ? ['id' => $u->department->id, 'code' => $u->department->code, 'name' => $u->department->name] : null,
+                'directorate' => $u->directorate ? ['id' => $u->directorate->id, 'code' => $u->directorate->code, 'name' => $u->directorate->name] : null,
+            ];
+        });
+
         return [
             'tab' => 'users',
-            'users' => User::with(['roles:id,name', 'bureau:id,name,code', 'department:id,name,code', 'directorate:id,name,code'])
-                ->search('name|email', $search)
-                ->orderBy('name')
-                ->paginate($perPage)
-                ->withQueryString(),
+            'users' => $users,
             'roles' => Role::orderBy('name')->get(['id', 'name']),
             'bureaus' => Bureau::active()->orderBy('name')->get(['id', 'department_id', 'code', 'name']),
             'departments' => Department::active()->orderBy('name')->get(['id', 'directorate_id', 'code', 'name']),
@@ -160,6 +181,13 @@ class SettingsQuery
                     ],
                 ])
                 ->all(),
+        ];
+    }
+
+    public function sso(): array
+    {
+        return [
+            'sso' => SsoHelper::forSettingsUi(),
         ];
     }
 

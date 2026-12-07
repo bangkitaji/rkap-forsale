@@ -151,5 +151,19 @@ return [
     'forex_coa_codes' => env('RKAP_FOREX_COA_CODES')
         ? array_filter(array_map('trim', explode(',', env('RKAP_FOREX_COA_CODES'))))
         : ['760301', '7603000001'],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Google Workspace SSO
+    |--------------------------------------------------------------------------
+    |
+    | Default configuration for Google Workspace Single Sign-On.
+    | Can be overridden at runtime via Settings -> SSO Google Workspace.
+    |
+    */
+    'sso' => [
+        'google_enabled' => (bool) env('GOOGLE_SSO_ENABLED', false),
+        'google_allowed_domains' => env('GOOGLE_WORKSPACE_DOMAINS', ''),
+    ],
 ];
 

@@ -285,7 +285,8 @@
         "settings-cds-groups",
         "settings-satuans",
         "settings-data-migration-upload",
-        "settings-brand"
+        "settings-brand",
+        "settings-sso"
       ],
       "permission": "settings.show",
       "submenu": [
@@ -294,6 +295,13 @@
           "icon": "menu-icon icon-base bx bx-palette",
           "name": "Brand & Logo",
           "slug": "settings-brand",
+          "permission": "settings.show"
+        },
+        {
+          "url": "settings/sso",
+          "icon": "menu-icon icon-base bx bx-shield-quarter",
+          "name": "SSO Google Workspace",
+          "slug": "settings-sso",
           "permission": "settings.show"
         },
         {

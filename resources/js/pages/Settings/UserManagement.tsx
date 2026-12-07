@@ -29,6 +29,8 @@ interface UserRow {
   bureau_id: number | null;
   department_id: number | null;
   directorate_id: number | null;
+  google_linked?: boolean;
+  has_local_password?: boolean;
   roles: { id: number; name: string }[];
   bureau?: { id: number; code: string; name: string } | null;
   department?: { id: number; code: string; name: string } | null;
@@ -83,6 +85,7 @@ export default function UserManagement({
   const [uName, setUName] = useState('');
   const [uEmail, setUEmail] = useState('');
   const [uPassword, setUPassword] = useState('');
+  const [uSsoOnly, setUSsoOnly] = useState(false);
   const [uPosition, setUPosition] = useState('');
   const [uRoles, setURoles] = useState<string[]>([]);
   const [orgType, setOrgType] = useState('');
@@ -122,6 +125,7 @@ export default function UserManagement({
     setUName('');
     setUEmail('');
     setUPassword('');
+    setUSsoOnly(false);
     setUPosition('');
     setURoles([]);
     setOrgType('');
@@ -137,6 +141,7 @@ export default function UserManagement({
     setUName(u.name);
     setUEmail(u.email);
     setUPassword('');
+    setUSsoOnly(u.has_local_password === false);
     setUPosition(u.position ?? '');
     setURoles(u.roles.map((r) => r.name));
     if (u.bureau_id) {
@@ -175,7 +180,8 @@ export default function UserManagement({
       {
         name: uName,
         email: uEmail,
-        password: uPassword || null,
+        sso_only: uSsoOnly,
+        password: uSsoOnly ? null : uPassword || null,
         position: uPosition || null,
         roles: uRoles,
         organization_type: orgType || null,
@@ -326,7 +332,15 @@ export default function UserManagement({
                         {users.data.map((u) => (
                           <tr key={u.id} className="hover:bg-muted/30">
                             <td className="px-4 py-3">
-                              <div className="font-medium text-foreground">{u.name}</div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-foreground">{u.name}</span>
+                                {u.has_local_password === false && (
+                                  <Badge variant="outline" className="text-[10px]">SSO-Only</Badge>
+                                )}
+                                {u.google_linked && (
+                                  <Badge variant="secondary" className="text-[10px]">Google</Badge>
+                                )}
+                              </div>
                               <div className="text-xs text-muted-foreground">{u.email}</div>
                               {u.position && <div className="text-[11px] text-primary">{u.position}</div>}
                             </td>
@@ -563,14 +577,34 @@ export default function UserManagement({
                 {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
               </div>
             </div>
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer rounded-md border border-border bg-muted/30 px-3 py-2">
+              <input
+                type="checkbox"
+                checked={uSsoOnly}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setUSsoOnly(checked);
+                  if (checked) setUPassword('');
+                }}
+                className="size-4 rounded border-border accent-primary"
+              />
+              <span>{t('Login via Google SSO saja (tanpa password lokal)')}</span>
+            </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>{editingUser ? t('Password Baru (Opsional)') : t('Password')}</Label>
+                <Label>
+                  {uSsoOnly
+                    ? t('Password (Nonaktif — SSO Only)')
+                    : editingUser && editingUser.has_local_password !== false
+                      ? t('Password Baru (Opsional)')
+                      : t('Password')}
+                </Label>
                 <Input
                   type="password"
                   value={uPassword}
                   onChange={(e) => setUPassword(e.target.value)}
-                  required={!editingUser}
+                  disabled={uSsoOnly}
+                  required={!uSsoOnly && (!editingUser || editingUser.has_local_password === false)}
                 />
                 {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
               </div>

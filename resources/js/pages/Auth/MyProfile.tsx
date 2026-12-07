@@ -37,6 +37,8 @@ interface ProfileData {
   department_name: string;
   directorate_name: string;
   role_name: string;
+  has_local_password?: boolean;
+  google_linked?: boolean;
 }
 
 interface MyProfileProps {
@@ -159,14 +161,27 @@ export default function MyProfile({ activeTab, profile }: MyProfileProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="email">{t('E-mail')}</Label>
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="email">{t('E-mail')}</Label>
+                        {profile.google_linked && (
+                          <Badge variant="secondary" className="text-[11px]">
+                            {t('Terhubung Google Workspace')}
+                          </Badge>
+                        )}
+                      </div>
                       <Input
                         id="email"
                         type="email"
                         value={profileForm.data.email}
                         onChange={(e) => profileForm.setData('email', e.target.value)}
+                        readOnly={Boolean(profile.google_linked)}
                         className={profileForm.errors.email ? 'border-destructive' : ''}
                       />
+                      {profile.google_linked && (
+                        <p className="text-xs text-muted-foreground">
+                          {t('Email dikunci karena akun terhubung dengan Google Workspace.')}
+                        </p>
+                      )}
                       {profileForm.errors.email && (
                         <p className="text-xs font-medium text-destructive">
                           {profileForm.errors.email}
@@ -252,35 +267,43 @@ export default function MyProfile({ activeTab, profile }: MyProfileProps) {
                 )}
 
                 <form onSubmit={submitPassword} className="space-y-4 max-w-md" noValidate>
-                  <div className="space-y-2">
-                    <Label htmlFor="current_password">{t('Current Password')}</Label>
-                    <div className="relative">
-                      <Input
-                        id="current_password"
-                        type={showCurrent ? 'text' : 'password'}
-                        value={passwordForm.data.current_password}
-                        onChange={(e) => passwordForm.setData('current_password', e.target.value)}
-                        placeholder="••••••••"
-                        autoComplete="current-password"
-                        className={
-                          passwordForm.errors.current_password ? 'pr-10 border-destructive' : 'pr-10'
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowCurrent((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                        aria-label="Toggle current password"
-                      >
-                        {showCurrent ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </button>
+                  {profile.has_local_password !== false ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="current_password">{t('Current Password')}</Label>
+                      <div className="relative">
+                        <Input
+                          id="current_password"
+                          type={showCurrent ? 'text' : 'password'}
+                          value={passwordForm.data.current_password}
+                          onChange={(e) => passwordForm.setData('current_password', e.target.value)}
+                          placeholder="••••••••"
+                          autoComplete="current-password"
+                          className={
+                            passwordForm.errors.current_password ? 'pr-10 border-destructive' : 'pr-10'
+                          }
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrent((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                          aria-label="Toggle current password"
+                        >
+                          {showCurrent ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                        </button>
+                      </div>
+                      {passwordForm.errors.current_password && (
+                        <p className="text-xs font-medium text-destructive">
+                          {passwordForm.errors.current_password}
+                        </p>
+                      )}
                     </div>
-                    {passwordForm.errors.current_password && (
-                      <p className="text-xs font-medium text-destructive">
-                        {passwordForm.errors.current_password}
-                      </p>
-                    )}
-                  </div>
+                  ) : (
+                    <Alert>
+                      <AlertDescription className="text-xs">
+                        {t('Akun ini belum memiliki password lokal (SSO-only). Anda dapat membuat password lokal di bawah ini jika ingin mengaktifkan login hybrid.')}
+                      </AlertDescription>
+                    </Alert>
+                  )}
 
                   <div className="space-y-2">
                     <Label htmlFor="new_password">{t('New Password')}</Label>

@@ -20,6 +20,10 @@ class ForcePasswordChange
             $user = Auth::user();
 
             if ($user->must_change_password) {
+                // Skip password change enforcement for Google SSO sessions or SSO-only users
+                if ($request->session()->get('auth_method') === 'google' || !$user->hasLocalPassword()) {
+                    return $next($request);
+                }
                 // Allow logout, language switching, and i18n dictionary loading
                 if ($request->routeIs('logout', 'lang.switch', 'i18n.dictionary')) {
                     return $next($request);
