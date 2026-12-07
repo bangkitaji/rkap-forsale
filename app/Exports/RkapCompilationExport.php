@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\OrgLabelHelper;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -40,8 +41,13 @@ class RkapCompilationExport implements FromArray, WithEvents, ShouldAutoSize
         $rows = [];
 
         // Row 1 — 15 static labels + group headers (Budget/CF/Diff each span 13 cols)
+        $staticHeaders = self::STATIC_HEADERS;
+        $staticHeaders[0] = OrgLabelHelper::level1();
+        $staticHeaders[1] = OrgLabelHelper::level2();
+        $staticHeaders[2] = OrgLabelHelper::level3();
+
         $rows[] = array_merge(
-            self::STATIC_HEADERS,
+            $staticHeaders,
             ['Budget'], array_fill(0, 12, ''),
             ['CF'],     array_fill(0, 12, ''),
             ['Diff'],   array_fill(0, 12, '')

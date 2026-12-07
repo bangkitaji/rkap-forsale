@@ -8,6 +8,7 @@ use App\Models\RkapPeriod;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 class SummaryDeptPlCapexTest extends TestCase
 {
@@ -72,11 +73,16 @@ class SummaryDeptPlCapexTest extends TestCase
     {
         $response = $this->actingAs($this->adminUser)->get('/analytics/summary-dept/pl-capex');
         $response->assertStatus(200);
-        $response->assertSee('Matriks Laba Rugi &amp; Capex per Departemen', false);
-        $response->assertSee('LABA RUGI (OPERASIONAL)');
-        $response->assertSee('BELANJA MODAL (CAPEX)');
-        $response->assertSee('TOTAL KONSOLIDASI CAPEX');
-        $response->assertSee('TOTAL KONSOLIDASI (LABA RUGI + CAPEX)');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/SummaryDeptPlCapex')
+            ->has('budgetPeriod')
+            ->has('departments')
+            ->has('plReportGroups')
+            ->has('matrix')
+            ->has('capexMatrix')
+            ->has('deptTotals')
+            ->has('totalStats')
+        );
     }
 
     public function test_admin_can_compare_different_periods_unified_summary(): void
@@ -89,14 +95,12 @@ class SummaryDeptPlCapexTest extends TestCase
 
         $response = $this->actingAs($this->adminUser)->get("/analytics/summary-dept/pl-capex?budget_period_id={$period2027->id}&realization_period_id={$this->activePeriod->id}&projection_period_id={$this->activePeriod->id}");
         $response->assertStatus(200);
-        $response->assertSee('Matriks Laba Rugi &amp; Capex per Departemen', false);
-        $response->assertSee('LABA RUGI (OPERASIONAL)');
-        $response->assertSee('Periode Anggaran (B)');
-        $response->assertSee('Periode Realisasi (R)');
-        $response->assertSee('Periode Proyeksi (P)');
-        $response->assertSee('B (2027)');
-        $response->assertSee('R (2026)');
-        $response->assertSee('P (2026)');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/SummaryDeptPlCapex')
+            ->where('budgetPeriod.year', 2027)
+            ->where('realizationPeriod.year', 2026)
+            ->where('projectionPeriod.year', 2026)
+        );
     }
 
     public function test_old_summary_dept_routes_are_removed(): void

@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\OrgLabelHelper;
 use App\Models\RkapSubmission;
 use App\Models\RkapPeriod;
 use App\Models\Setting;
@@ -26,7 +27,10 @@ class RkapProjectionsExport implements FromArray, WithEvents
 
         // Single header row
         $headers = [
-            'No', 'Kode Direktorat', 'Kode Departemen', 'Kode Biro', 
+            'No',
+            'Kode ' . OrgLabelHelper::level1(),
+            'Kode ' . OrgLabelHelper::level2(),
+            'Kode ' . OrgLabelHelper::level3(), 
             'Kode Program', 'Nama Program Kerja', 
             'Kode Kegiatan', 'Nama Kegiatan', 
             'Kode Anggaran', 'Nama Anggaran',

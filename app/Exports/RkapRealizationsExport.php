@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\OrgLabelHelper;
 use App\Models\RkapSubmission;
 use App\Models\RkapPeriod;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -25,7 +26,10 @@ class RkapRealizationsExport implements FromArray, WithEvents
 
         // Single header row
         $headers = [
-            'No', 'Direktorat', 'Departemen', 'Biro (Unit Kerja)', 
+            'No',
+            OrgLabelHelper::level1(),
+            OrgLabelHelper::level2(),
+            OrgLabelHelper::level3() . ' (Unit Kerja)', 
             'Kode Program', 'Nama Program Kerja', 
             'Kode Kegiatan', 'Nama Kegiatan', 
             'Kode Akun (COA)', 'Deskripsi COA', 

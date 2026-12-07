@@ -12,6 +12,7 @@ use App\Models\Coa;
 use App\Models\Bureau;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 class RkapSubmissionFormTest extends TestCase
 {
@@ -106,7 +107,10 @@ class RkapSubmissionFormTest extends TestCase
 
     $response = $this->get(route('rkap-submissions-create', $this->period->id));
     $response->assertStatus(200);
-    $response->assertSee('Buat RKAP');
+    $response->assertInertia(fn (Assert $page) => $page
+      ->component('Rkap/SubmissionForm')
+      ->where('period.id', $this->period->id)
+    );
   }
 
   public function test_budget_items_section_is_hidden_by_default_and_shown_after_selection(): void

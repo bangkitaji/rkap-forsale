@@ -31,8 +31,9 @@ class AnalyticsCacheService
     public static function key(int $periodId, int $userId, bool $isReport): string
     {
         $version = self::periodVersion($periodId);
+        $global  = self::globalVersion();
         $type    = $isReport ? 'report' : 'index';
-        return "analytics:v{$version}:{$periodId}:{$userId}:{$type}";
+        return "analytics:g{$global}:v{$version}:{$periodId}:{$userId}:{$type}";
     }
 
     /**
@@ -41,8 +42,33 @@ class AnalyticsCacheService
     public static function detailKey(string $type, int $periodId, int|string $groupId, ?array $bureauIds = null): string
     {
         $version   = self::periodVersion($periodId);
+        $global    = self::globalVersion();
         $bureauKey = $bureauIds ? implode(',', $bureauIds) : 'all';
-        return "analytics:v{$version}:{$type}:{$periodId}:{$groupId}:{$bureauKey}";
+        return "analytics:g{$global}:v{$version}:{$type}:{$periodId}:{$groupId}:{$bureauKey}";
+    }
+
+    /**
+     * Cache key for scoped section reports (cashflow, reconciliation, summaryDept, etc.)
+     *
+     * @param array<int>|null $bureauIds
+     * @param array<string, mixed> $params
+     */
+    public static function sectionKey(string $section, int $periodId, ?array $bureauIds = null, array $params = []): string
+    {
+        $version   = self::periodVersion($periodId);
+        $global    = self::globalVersion();
+        $bureauKey = $bureauIds ? implode(',', $bureauIds) : 'all';
+        $paramHash = empty($params) ? 'default' : md5(json_encode($params));
+        return "analytics:g{$global}:v{$version}:{$section}:{$periodId}:{$bureauKey}:{$paramHash}";
+    }
+
+    /**
+     * Cache key for global cross-period analytics (e.g., cashflowMatrix).
+     */
+    public static function globalKey(string $section): string
+    {
+        $global = self::globalVersion();
+        return "analytics:g{$global}:{$section}";
     }
 
     /**
@@ -56,13 +82,10 @@ class AnalyticsCacheService
     }
 
     /**
-     * Flush analytics cache for ALL periods (e.g. when master data changes).
+     * Flush analytics cache for ALL periods (e.g. when master data or cashflow facts change).
      */
     public static function flushAll(): void
     {
-        // Flush known period version counters stored in cache
-        // This is a best-effort clear since we don't track all period IDs here.
-        // For a complete flush, call Cache::flush() or use Redis SCAN.
         Cache::increment('analytics:global_version');
         Log::info('[AnalyticsCache] Bumped global analytics cache version');
     }
@@ -72,6 +95,11 @@ class AnalyticsCacheService
     private static function versionKey(int $periodId): string
     {
         return "analytics:period_version:{$periodId}";
+    }
+
+    private static function globalVersion(): int
+    {
+        return (int) Cache::rememberForever('analytics:global_version', fn () => 1);
     }
 
     /**

@@ -227,6 +227,6 @@ class BrandHelper
             }
         }
 
-        Setting::where('key', 'brand_logo_' . $type)->delete();
+        Setting::forget('brand_logo_' . $type);
     }
 }

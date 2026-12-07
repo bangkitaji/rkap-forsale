@@ -8,6 +8,7 @@ use App\Models\CfCategory;
 use App\Models\CashflowGroup;
 use App\Models\FinancialVersion;
 use App\Models\RkapPeriod;
+use App\Services\AnalyticsCacheService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -204,6 +205,9 @@ class CashflowSyncController extends Controller
 
             $upsertedCount++;
         }
+
+        AnalyticsCacheService::flushPeriod($period->id);
+        AnalyticsCacheService::flushAll();
 
         return response()->json([
             'success'    => true,

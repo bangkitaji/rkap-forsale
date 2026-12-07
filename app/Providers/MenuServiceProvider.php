@@ -2,9 +2,7 @@
 
 namespace App\Providers;
 
-use Illuminate\Support\Facades\View;
-use Illuminate\Routing\Route;
-
+use App\Services\NavigationService;
 use Illuminate\Support\ServiceProvider;
 
 class MenuServiceProvider extends ServiceProvider
@@ -22,10 +20,9 @@ class MenuServiceProvider extends ServiceProvider
    */
   public function boot(): void
   {
-    $verticalMenuJson = file_get_contents(base_path('resources/menu/verticalMenu.json'));
-    $verticalMenuData = json_decode($verticalMenuJson);
-
-    // Share all menuData to all the views
-    $this->app->make('view')->share('menuData', [$verticalMenuData]);
+    // Serve menu metadata from cache only for legacy Blade layouts (Octane-safe)
+    $this->app->make('view')->composer('layouts.*', function ($view) {
+      $view->with('menuData', [app(NavigationService::class)->rawMenuObject()]);
+    });
   }
 }

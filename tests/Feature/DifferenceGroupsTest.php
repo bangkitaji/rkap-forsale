@@ -10,6 +10,7 @@ use App\Models\DifferenceGroup;
 use App\Models\Coa;
 use Spatie\Permission\Models\Role;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Database\Seeders\RoleAndUserSeeder;
 
 class DifferenceGroupsTest extends TestCase
@@ -64,15 +65,15 @@ class DifferenceGroupsTest extends TestCase
     public function test_admin_can_access_difference_groups(): void
     {
         $response = $this->actingAs($this->adminUser)->get('/settings/difference-groups');
-        $response->assertStatus(200);
-        $response->assertSee('Reference Difference Group');
+        $response->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page->component('Settings/DifferenceGroups'));
     }
 
     public function test_verifikator_can_access_difference_groups(): void
     {
         $response = $this->actingAs($this->verifikatorUser)->get('/settings/difference-groups');
-        $response->assertStatus(200);
-        $response->assertSee('Reference Difference Group');
+        $response->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page->component('Settings/DifferenceGroups'));
     }
 
     public function test_crud_operations_work_successfully(): void

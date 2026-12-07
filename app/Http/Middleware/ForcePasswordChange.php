@@ -20,13 +20,17 @@ class ForcePasswordChange
             $user = Auth::user();
 
             if ($user->must_change_password) {
-                // Allow logout
-                if ($request->routeIs('logout')) {
+                // Allow logout, language switching, and i18n dictionary loading
+                if ($request->routeIs('logout', 'lang.switch', 'i18n.dictionary')) {
                     return $next($request);
                 }
 
-                // Allow my-profile with security tab
-                if ($request->is('my-profile/security') || ($request->routeIs('my-profile') && $request->route('tab') === 'security')) {
+                // Allow my-profile security tab & password update endpoint (Inertia + Legacy)
+                if (
+                    $request->is('my-profile/security')
+                    || ($request->routeIs('my-profile') && $request->route('tab') === 'security')
+                    || $request->routeIs('my-profile.password')
+                ) {
                     return $next($request);
                 }
 

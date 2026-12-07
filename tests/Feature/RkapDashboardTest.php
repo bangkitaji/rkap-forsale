@@ -16,6 +16,7 @@ use App\Models\RkapBudgetItemProjection;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 class RkapDashboardTest extends TestCase
 {
@@ -199,10 +200,13 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($this->admin)->get('/analytics');
 
         $response->assertStatus(200);
-        $response->assertViewHas('activePeriod');
-        $response->assertViewHas('stats');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Dashboard')
+            ->has('activePeriod')
+            ->has('stats')
+        );
 
-        $stats = $response->viewData('stats');
+        $stats = $response->inertiaProps('stats');
         
         // Sum of both submission budgets (60000 + 40000)
         $this->assertEquals(100000.0, $stats['total_budget']);
@@ -225,7 +229,7 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($this->kabiro1)->get('/analytics');
 
         $response->assertStatus(200);
-        $stats = $response->viewData('stats');
+        $stats = $response->inertiaProps('stats');
 
         // Only Bureau 1 budget (60000)
         $this->assertEquals(60000.0, $stats['total_budget']);
@@ -260,7 +264,7 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($regularUser)->get('/analytics');
 
         $response->assertStatus(200);
-        $stats = $response->viewData('stats');
+        $stats = $response->inertiaProps('stats');
 
         // Only Bureau 1 budget (60000)
         $this->assertEquals(60000.0, $stats['total_budget']);
@@ -316,11 +320,14 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($this->admin)->get('/analytics/report');
 
         $response->assertStatus(200);
-        $response->assertViewHas('plGroups');
-        $response->assertViewHas('plSummary');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/ProfitLoss')
+            ->has('plGroups')
+            ->has('plSummary')
+        );
 
-        $plGroups = $response->viewData('plGroups');
-        $plSummary = $response->viewData('plSummary');
+        $plGroups = $response->inertiaProps('plGroups');
+        $plSummary = $response->inertiaProps('plSummary');
 
         // Check revenue is correct
         // bi1 (60000) is mapped to PENDAPATAN PENUMPANG via 521111
@@ -332,18 +339,14 @@ class RkapDashboardTest extends TestCase
         // Gross Profit: Revenue (60000) - Direct Cost (40000) = 20000
         $this->assertEquals(20000.0, $plSummary['gross_profit']['budget']);
 
-        // Check if values are rendered in the HTML
-        $response->assertSee('Laporan Laba Rugi');
-        $response->assertSee('Ringkasan Laba Rugi');
-        $response->assertSee('Revenue');
-        $response->assertSee('Direct Cost');
-        $response->assertSee('Laba Kotor');
-        $response->assertSee('Laba Bersih');
+        // Check expected group/item labels in Inertia payload
+        $this->assertArrayHasKey('Revenue', $plGroups);
+        $this->assertArrayHasKey('Direct Cost', $plGroups);
+        $this->assertSame('Laba Kotor (Gross Profit)', $plSummary['gross_profit']['label']);
+        $this->assertSame('Laba (Rugi) Usaha', $plSummary['operating_profit']['label']);
+        $this->assertSame('Laba Bersih (Net Profit)', $plSummary['net_profit']['label']);
         $response->assertSee('PENDAPATAN PENUMPANG');
         $response->assertSee('PEGAWAI LANGSUNG');
-        $response->assertSee('Laba Kotor (Gross Profit)');
-        $response->assertSee('Laba (Rugi) Usaha');
-        $response->assertSee('Laba Bersih (Net Profit)');
     }
 
     public function test_direksi_sees_pending_reviews_in_tugas_saya(): void
@@ -456,19 +459,19 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($kadeptUser)->get('/analytics');
 
         $response->assertStatus(200);
-        $stats = $response->viewData('stats');
+        $stats = $response->inertiaProps('stats');
 
         // Total budget should only be the sum of bureau1 and bureau2 budgets (60000 + 40000 = 100000)
         // and should exclude the other department's budget (50000)
         $this->assertEquals(100000.0, $stats['total_budget']);
 
-        // Assert that P&L summary and table are not displayed
-        $response->assertDontSee('Ringkasan Laba Rugi');
-        $response->assertDontSee('Laporan Laba Rugi (Profit & Loss Statement)');
+        // Assert that P&L summary and table are not included on Dashboard props
+        $this->assertNull($response->inertiaProps('plSummary'));
+        $this->assertNull($response->inertiaProps('plGroups'));
 
         // Assert comparative data options
-        $deptData = $response->viewData('departmentData');
-        $burData = $response->viewData('bureauData');
+        $deptData = $response->inertiaProps('departmentData');
+        $burData = $response->inertiaProps('bureauData');
 
         // Kadept should only see their own department DP1
         $this->assertCount(1, $deptData);
@@ -537,14 +540,14 @@ class RkapDashboardTest extends TestCase
         // 1. Assert Direksi User sees global data (60000 + 40000 + 50000 = 150000)
         $response1 = $this->actingAs($direksiUser)->get('/analytics');
         $response1->assertStatus(200);
-        $stats1 = $response1->viewData('stats');
+        $stats1 = $response1->inertiaProps('stats');
         $this->assertEquals(150000.0, $stats1['total_budget']);
 
         // 2. Assert Direktur Utama User sees global data (150000)
         $this->flushSession();
         $response2 = $this->actingAs($dirutUser)->get('/analytics');
         $response2->assertStatus(200);
-        $stats2 = $response2->viewData('stats');
+        $stats2 = $response2->inertiaProps('stats');
         $this->assertEquals(150000.0, $stats2['total_budget']);
     }
 
@@ -626,12 +629,15 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($this->admin)->get('/analytics');
 
         $response->assertStatus(200);
-        $response->assertViewHas('finalizedPeriods');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Dashboard')
+            ->has('finalizedPeriods')
+        );
         $response->assertSee('RKAP ' . date('Y'));
         $response->assertSee('RKAP 2025');
 
         // Assert cumulative realization on current year period
-        $cumulativeRealizationCurrent = $response->viewData('cumulativeRealization');
+        $cumulativeRealizationCurrent = $response->inertiaProps('cumulativeRealization');
         $currentMonth = (int) date('n');
         $this->assertCount(12, $cumulativeRealizationCurrent);
         for ($i = 0; $i < $currentMonth; $i++) {
@@ -645,13 +651,15 @@ class RkapDashboardTest extends TestCase
         $responseWithPeriod = $this->actingAs($this->admin)->get('/analytics?period_id=' . $previousYearPeriod->id);
 
         $responseWithPeriod->assertStatus(200);
-        $stats = $responseWithPeriod->viewData('stats');
+        $stats = $responseWithPeriod->inertiaProps('stats');
         // Total budget should be the sum of submissions in 2025 (75000)
         $this->assertEquals(75000.0, $stats['total_budget']);
-        $responseWithPeriod->assertSee('Menampilkan visualisasi data untuk periode: <strong>RKAP 2025</strong>', false);
+        $responseWithPeriod->assertInertia(fn (Assert $page) => $page
+            ->where('activePeriod.title', 'RKAP 2025')
+        );
 
         // Assert cumulative realization on past year period (all 12 months should be non-null)
-        $cumulativeRealization2025 = $responseWithPeriod->viewData('cumulativeRealization');
+        $cumulativeRealization2025 = $responseWithPeriod->inertiaProps('cumulativeRealization');
         $this->assertCount(12, $cumulativeRealization2025);
         foreach ($cumulativeRealization2025 as $val) {
             $this->assertNotNull($val);
@@ -757,11 +765,12 @@ class RkapDashboardTest extends TestCase
         // 1. Assert admin (global view) sees aggregated data for all three years
         $responseAdmin = $this->actingAs($this->admin)->get('/analytics');
         $responseAdmin->assertStatus(200);
-        $responseAdmin->assertViewHas('comparisonData');
-        $responseAdmin->assertSee('Komparasi RKAP Antar Tahun');
-        $responseAdmin->assertSee('id="annualComparisonChart"', false);
+        $responseAdmin->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Dashboard')
+            ->has('comparisonData', 3)
+        );
 
-        $compDataAdmin = $responseAdmin->viewData('comparisonData');
+        $compDataAdmin = $responseAdmin->inertiaProps('comparisonData');
         $this->assertCount(3, $compDataAdmin);
 
         // Last Year details (index 0)
@@ -798,7 +807,7 @@ class RkapDashboardTest extends TestCase
         $this->flushSession();
         $responseKabiro = $this->actingAs($this->kabiro1)->get('/analytics');
         $responseKabiro->assertStatus(200);
-        $compDataKabiro = $responseKabiro->viewData('comparisonData');
+        $compDataKabiro = $responseKabiro->inertiaProps('comparisonData');
 
         $this->assertCount(3, $compDataKabiro);
         
@@ -899,11 +908,11 @@ class RkapDashboardTest extends TestCase
         $createBudgetItem('630001', 3000.0); // Depreciation Indirect
         $createBudgetItem('650001', 10000.0); // Rent Expense
 
-        $response = $this->actingAs($this->admin)->get('/analytics?period_id=' . $period->id);
+        $response = $this->actingAs($this->admin)->get('/analytics/report?period_id=' . $period->id);
         $response->assertStatus(200);
 
-        $plGroups = $response->viewData('plGroups');
-        $plSummary = $response->viewData('plSummary');
+        $plGroups = $response->inertiaProps('plGroups');
+        $plSummary = $response->inertiaProps('plSummary');
 
         // Revenue subtotal
         $this->assertEquals(100000.0, $plGroups['Revenue']['budget_subtotal']);
@@ -1033,13 +1042,16 @@ class RkapDashboardTest extends TestCase
         $response = $this->actingAs($this->admin)->get('/analytics/cashflow?period_id=' . $period->id);
         $response->assertStatus(200);
 
-        $response->assertViewHas('inflowGroups');
-        $response->assertViewHas('outflowGroups');
-        $response->assertViewHas('cfSummary');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Cashflow')
+            ->has('inflowGroups')
+            ->has('outflowGroups')
+            ->has('cfSummary')
+        );
 
-        $inflow = $response->viewData('inflowGroups');
-        $outflow = $response->viewData('outflowGroups');
-        $cfSummary = $response->viewData('cfSummary');
+        $inflow = $response->inertiaProps('inflowGroups');
+        $outflow = $response->inertiaProps('outflowGroups');
+        $cfSummary = $response->inertiaProps('cfSummary');
 
         // Check values
         $this->assertEquals(100000.0, $cfSummary['inflow']['budget']);
@@ -1054,7 +1066,6 @@ class RkapDashboardTest extends TestCase
         $this->assertEquals(50000.0, $cfSummary['net']['realization']);
         $this->assertEquals(45000.0, $cfSummary['net']['projection']);
 
-        $response->assertSee('Laporan Cash Flow');
         $response->assertSee('Penerimaan Pelanggan Farebox');
         $response->assertSee('Pembayaran Pemasok');
 
@@ -1086,6 +1097,12 @@ class RkapDashboardTest extends TestCase
 
         $response = $this->actingAs($kadeptUser)->get('/analytics/cashflow');
         $response->assertStatus(200);
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Cashflow')
+            ->where('restricted', true)
+            ->where('inflowGroups', [])
+            ->where('outflowGroups', [])
+        );
         $response->assertSee('Akses Dibatasi');
         $response->assertSee('Kepala Departemen tidak memiliki hak akses untuk melihat Laporan Cash Flow.');
     }
@@ -1181,15 +1198,17 @@ class RkapDashboardTest extends TestCase
 
         $response = $this->actingAs($this->admin)->get('/analytics/reconciliation?period_id=' . $period->id);
         $response->assertStatus(200);
-        $response->assertViewHas('reconciliationItems');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Reconciliation')
+            ->has('reconciliationItems')
+        );
 
-        $reconciliationItems = $response->viewData('reconciliationItems');
+        $reconciliationItems = $response->inertiaProps('reconciliationItems');
         $this->assertCount(1, $reconciliationItems);
         $this->assertEquals(75000.0, $reconciliationItems[0]['budget']);
         $this->assertEquals(45000.0, $reconciliationItems[0]['realization']);
         $this->assertEquals(60000.0, $reconciliationItems[0]['projection']);
 
-        $response->assertSee('Laporan Rekonsiliasi Kas');
         $response->assertSee('Asset Tetap - Bersih');
 
         // Test AJAX difference group detail endpoint
@@ -1205,10 +1224,13 @@ class RkapDashboardTest extends TestCase
     {
         $response = $this->actingAs($this->admin)->get('/analytics/cashflow-matrix');
         $response->assertStatus(200);
-        $response->assertViewHas('rkapPeriods');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/CashflowMatrix')
+            ->has('rkapPeriods')
+        );
 
-        $periods = $response->viewData('rkapPeriods');
-        $this->assertGreaterThanOrEqual(1, $periods->count());
+        $periods = $response->inertiaProps('rkapPeriods');
+        $this->assertGreaterThanOrEqual(1, count($periods));
     }
 
     public function test_cashflow_sync_inserts_operasi_facts(): void
@@ -1591,8 +1613,8 @@ class RkapDashboardTest extends TestCase
         // Verify Dashboard Reporting for IN
         $response = $this->actingAs($this->admin)->get('/analytics/cashflow');
         $response->assertStatus(200);
-        $outflowGroups = $response->viewData('outflowGroups');
-        $cfSummary = $response->viewData('cfSummary');
+        $outflowGroups = $response->inertiaProps('outflowGroups');
+        $cfSummary = $response->inertiaProps('cfSummary');
 
         $this->assertNotEmpty($outflowGroups);
         $cf0b9Item = collect($outflowGroups)->firstWhere('code', 'CF0B9');
@@ -1619,7 +1641,7 @@ class RkapDashboardTest extends TestCase
         // Verify Dashboard Reporting for OUT
         $response = $this->actingAs($this->admin)->get('/analytics/cashflow');
         $response->assertStatus(200);
-        $outflowGroups = $response->viewData('outflowGroups');
+        $outflowGroups = $response->inertiaProps('outflowGroups');
         $cf0b9Item = collect($outflowGroups)->firstWhere('code', 'CF0B9');
         // OUT means it should be dynamically calculated as -500000.0
         $this->assertEquals(-500000.0, $cf0b9Item['budget']);

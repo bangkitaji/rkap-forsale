@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\OrgLabelHelper;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -36,10 +37,10 @@ class RkapTrendSummaryExport implements FromArray, WithEvents, ShouldAutoSize, W
         // Table Header (Row 7)
         $rows[] = [
             'No',
-            'Direktorat',
-            'Departemen',
-            'Kode Biro',
-            'Nama Biro (Unit Kerja)',
+            OrgLabelHelper::level1(),
+            OrgLabelHelper::level2(),
+            'Kode ' . OrgLabelHelper::level3(),
+            'Nama ' . OrgLabelHelper::level3() . ' (Unit Kerja)',
             'Jumlah Kegiatan',
             'Terjustifikasi',
             'Belum Terjustifikasi',

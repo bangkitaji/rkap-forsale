@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\OrgLabelHelper;
 use App\Models\RkapSubmission;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -16,7 +17,7 @@ class RkapSubmissionExport implements FromArray, WithEvents, ShouldAutoSize
   {
     $rows = [];
     $rows[] = array_merge(
-      ['COA SAP', 'COA SAP Desc', 'Dept', 'Biro', 'Kode Program kerja', 'Program Kerja', 'Kode Program Kegiatan', 'Nama Kegiatan'],
+      ['COA SAP', 'COA SAP Desc', OrgLabelHelper::level2(), OrgLabelHelper::level3(), 'Kode Program kerja', 'Program Kerja', 'Kode Program Kegiatan', 'Nama Kegiatan'],
       ['Budget', '', '', '', '', '', '', '', '', '', '', '', ''],
       ['Kas Keluar', '', '', '', '', '', '', '', '', '', '', '', ''],
       ['Realisasi', '', '', '', '', '', '', '', '', '', '', '', '']

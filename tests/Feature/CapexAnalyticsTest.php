@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\RkapPeriod;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 class CapexAnalyticsTest extends TestCase
 {
@@ -44,10 +45,15 @@ class CapexAnalyticsTest extends TestCase
 
         $response = $this->actingAs($this->user)->get('/analytics/capex');
         $response->assertStatus(200);
-        $response->assertSee('Laporan Capex');
-        $response->assertSee('Anggaran Capex');
-        $response->assertSee('Realisasi Capex YTD');
-        $response->assertSee('Proyeksi Akhir Tahun');
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Analytics/Capex')
+            ->has('activePeriod')
+            ->has('stats.total_budget')
+            ->has('stats.total_realization')
+            ->has('stats.total_projection')
+            ->has('coaGroupSummary')
+            ->has('detailedCoas')
+        );
     }
 
     public function test_user_can_access_coa_detail_ajax(): void

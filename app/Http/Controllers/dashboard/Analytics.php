@@ -2103,76 +2103,81 @@ class Analytics extends Controller
       abort(403, __('Anda tidak memiliki akses untuk melihat laporan ini.'));
     }
 
-    // Get all versions
-    $versions = \App\Models\FinancialVersion::orderBy('version_id')->get();
+    $cacheKey = AnalyticsCacheService::globalKey('cashflow_matrix');
+    $matrixData = Cache::remember($cacheKey, AnalyticsCacheService::TTL, function () {
+      // Get all versions
+      $versions = \App\Models\FinancialVersion::orderBy('version_id')->get();
 
-    // Get all RKAP periods for the sync dialog (ordered by year desc so latest first)
-    $rkapPeriods = RkapPeriod::orderByDesc('year')->orderByDesc('id')->get();
+      // Get all RKAP periods for the sync dialog (ordered by year desc so latest first)
+      $rkapPeriods = RkapPeriod::orderByDesc('year')->orderByDesc('id')->get();
 
-    // Get all categories, line items and facts
-    $categories = \App\Models\CfCategory::with(['lineItems.facts'])->orderBy('category_id')->get();
+      // Get all categories, line items and facts
+      $categories = \App\Models\CfCategory::with(['lineItems.facts'])->orderBy('category_id')->get();
 
-    // Prepare a matrix mapping of [item_code][version_id] = amount
-    $matrix = [];
-    foreach ($categories as $category) {
-      foreach ($category->lineItems as $item) {
-        $matrix[$item->item_code] = [];
-        // Pre-fill with 0 for all versions
-        foreach ($versions as $version) {
-          $matrix[$item->item_code][$version->version_id] = 0.0;
-        }
-        // Fill actual amounts from facts
-        foreach ($item->facts as $fact) {
-          $matrix[$item->item_code][$fact->version_id] = (float) $fact->amount;
-        }
-      }
-    }
-
-    // Calculate subtotals for each category per version
-    $categorySubtotals = [];
-    foreach ($categories as $category) {
-      $categorySubtotals[$category->category_id] = [];
-      foreach ($versions as $version) {
-        $subtotal = 0.0;
-        // Don't include category 4 (Rekonsiliasi Kas - Selisih Kurs and Saldo Awal) in standard subtotals
-        if ($category->category_id <= 3) {
-          foreach ($category->lineItems as $item) {
-            $subtotal += $matrix[$item->item_code][$version->version_id] ?? 0.0;
+      // Prepare a matrix mapping of [item_code][version_id] = amount
+      $matrix = [];
+      foreach ($categories as $category) {
+        foreach ($category->lineItems as $item) {
+          $matrix[$item->item_code] = [];
+          // Pre-fill with 0 for all versions
+          foreach ($versions as $version) {
+            $matrix[$item->item_code][$version->version_id] = 0.0;
+          }
+          // Fill actual amounts from facts
+          foreach ($item->facts as $fact) {
+            $matrix[$item->item_code][$fact->version_id] = (float) $fact->amount;
           }
         }
-        $categorySubtotals[$category->category_id][$version->version_id] = $subtotal;
       }
-    }
 
-    // Calculate Perubahan Kas Kas Bersih (Net Cash Flow Change) per version
-    // Sum of subtotals of Category 1 + Category 2 + Category 3
-    $netCashFlows = [];
-    foreach ($versions as $version) {
-      $netCashFlows[$version->version_id] =
-        ($categorySubtotals[1][$version->version_id] ?? 0.0) +
-        ($categorySubtotals[2][$version->version_id] ?? 0.0) +
-        ($categorySubtotals[3][$version->version_id] ?? 0.0);
-    }
+      // Calculate subtotals for each category per version
+      $categorySubtotals = [];
+      foreach ($categories as $category) {
+        $categorySubtotals[$category->category_id] = [];
+        foreach ($versions as $version) {
+          $subtotal = 0.0;
+          // Don't include category 4 (Rekonsiliasi Kas - Selisih Kurs and Saldo Awal) in standard subtotals
+          if ($category->category_id <= 3) {
+            foreach ($category->lineItems as $item) {
+              $subtotal += $matrix[$item->item_code][$version->version_id] ?? 0.0;
+            }
+          }
+          $categorySubtotals[$category->category_id][$version->version_id] = $subtotal;
+        }
+      }
 
-    // Calculate Ending Balance (Saldo Akhir) per version
-    // Saldo Akhir = Net Cash Flow + Selisih Kurs (CF0D1) + Saldo Awal (CF_BEGINNING)
-    $endingBalances = [];
-    foreach ($versions as $version) {
-      $netCf = $netCashFlows[$version->version_id];
-      $selisihKurs = $matrix['CF0D1'][$version->version_id] ?? 0.0;
-      $saldoAwal = $matrix['CF_BEGINNING'][$version->version_id] ?? 0.0;
-      $endingBalances[$version->version_id] = $netCf + $selisihKurs + $saldoAwal;
-    }
+      // Calculate Perubahan Kas Kas Bersih (Net Cash Flow Change) per version
+      // Sum of subtotals of Category 1 + Category 2 + Category 3
+      $netCashFlows = [];
+      foreach ($versions as $version) {
+        $netCashFlows[$version->version_id] =
+          ($categorySubtotals[1][$version->version_id] ?? 0.0) +
+          ($categorySubtotals[2][$version->version_id] ?? 0.0) +
+          ($categorySubtotals[3][$version->version_id] ?? 0.0);
+      }
 
-    return view('content.dashboard.analytics-cashflow-matrix', compact(
-      'versions',
-      'categories',
-      'matrix',
-      'categorySubtotals',
-      'netCashFlows',
-      'endingBalances',
-      'rkapPeriods'
-    ));
+      // Calculate Ending Balance (Saldo Akhir) per version
+      // Saldo Akhir = Net Cash Flow + Selisih Kurs (CF0D1) + Saldo Awal (CF_BEGINNING)
+      $endingBalances = [];
+      foreach ($versions as $version) {
+        $netCf = $netCashFlows[$version->version_id];
+        $selisihKurs = $matrix['CF0D1'][$version->version_id] ?? 0.0;
+        $saldoAwal = $matrix['CF_BEGINNING'][$version->version_id] ?? 0.0;
+        $endingBalances[$version->version_id] = $netCf + $selisihKurs + $saldoAwal;
+      }
+
+      return compact(
+        'versions',
+        'categories',
+        'matrix',
+        'categorySubtotals',
+        'netCashFlows',
+        'endingBalances',
+        'rkapPeriods'
+      );
+    });
+
+    return view('content.dashboard.analytics-cashflow-matrix', $matrixData);
   }
 
   public function cashflowGroupDetail(Request $request)
@@ -2259,7 +2264,11 @@ class Analytics extends Controller
       abort(403, __('Anda tidak memiliki akses untuk melihat laporan ini.'));
     }
 
-    $data = $this->getAnalyticsData($request);
+    $periodId = (int) ($request->query('period_id') ?: 0);
+    $analyticsCacheKey = AnalyticsCacheService::key($periodId, $user->id, false);
+    $data = Cache::remember($analyticsCacheKey, AnalyticsCacheService::TTL, function () use ($request) {
+      return $this->getAnalyticsData($request);
+    });
     $activePeriod = $data['activePeriod'];
     $finalizedPeriods = $data['finalizedPeriods'];
     $plSummary = $data['plSummary'];
@@ -2273,54 +2282,60 @@ class Analytics extends Controller
     }
 
     if ($activePeriod) {
-      $diffGroupsRaw = DB::table('rkap_budget_items')
-        ->join('rkap_work_plans', 'rkap_budget_items.rkap_work_plan_id', '=', 'rkap_work_plans.id')
-        ->join('rkap_submissions', 'rkap_work_plans.rkap_submission_id', '=', 'rkap_submissions.id')
-        ->join('coas', 'rkap_budget_items.account_code', '=', 'coas.code')
-        ->leftJoin('difference_group_coa', function ($join) {
-          $join->on('coas.id', '=', 'difference_group_coa.coa_id')
-            ->whereNull('rkap_budget_items.difference_group_id');
-        })
-        ->join('difference_groups', function ($join) {
-          $join->on('difference_groups.id', '=', DB::raw('COALESCE(rkap_budget_items.difference_group_id, difference_group_coa.difference_group_id)'));
-        })
-        ->where('rkap_submissions.rkap_period_id', $activePeriod->id)
-        ->where('rkap_submissions.status', 'approved')
-        ->when($bureauIds, fn($q) => $q->whereIn('rkap_submissions.bureau_id', $bureauIds))
-        ->whereNull('coas.deleted_at')
-        ->selectRaw('difference_groups.id, difference_groups.code, difference_groups.name, SUM(rkap_budget_items.total_price) as budget, SUM(rkap_budget_items.projection) as projection')
-        ->groupBy('difference_groups.id', 'difference_groups.code', 'difference_groups.name')
-        ->get();
+      $recCacheKey = AnalyticsCacheService::sectionKey('reconciliation', $activePeriod->id, $bureauIds);
+      $reconciliationItems = Cache::remember($recCacheKey, AnalyticsCacheService::TTL, function () use ($activePeriod, $bureauIds) {
+        $items = [];
+        $diffGroupsRaw = DB::table('rkap_budget_items')
+          ->join('rkap_work_plans', 'rkap_budget_items.rkap_work_plan_id', '=', 'rkap_work_plans.id')
+          ->join('rkap_submissions', 'rkap_work_plans.rkap_submission_id', '=', 'rkap_submissions.id')
+          ->join('coas', 'rkap_budget_items.account_code', '=', 'coas.code')
+          ->leftJoin('difference_group_coa', function ($join) {
+            $join->on('coas.id', '=', 'difference_group_coa.coa_id')
+              ->whereNull('rkap_budget_items.difference_group_id');
+          })
+          ->join('difference_groups', function ($join) {
+            $join->on('difference_groups.id', '=', DB::raw('COALESCE(rkap_budget_items.difference_group_id, difference_group_coa.difference_group_id)'));
+          })
+          ->where('rkap_submissions.rkap_period_id', $activePeriod->id)
+          ->where('rkap_submissions.status', 'approved')
+          ->when($bureauIds, fn($q) => $q->whereIn('rkap_submissions.bureau_id', $bureauIds))
+          ->whereNull('coas.deleted_at')
+          ->selectRaw('difference_groups.id, difference_groups.code, difference_groups.name, SUM(rkap_budget_items.total_price) as budget, SUM(rkap_budget_items.projection) as projection')
+          ->groupBy('difference_groups.id', 'difference_groups.code', 'difference_groups.name')
+          ->get();
 
-      $diffRealizationsRaw = DB::table('rkap_budget_item_realizations')
-        ->join('rkap_budget_items', 'rkap_budget_item_realizations.rkap_budget_item_id', '=', 'rkap_budget_items.id')
-        ->join('rkap_work_plans', 'rkap_budget_items.rkap_work_plan_id', '=', 'rkap_work_plans.id')
-        ->join('rkap_submissions', 'rkap_work_plans.rkap_submission_id', '=', 'rkap_submissions.id')
-        ->join('coas', 'rkap_budget_items.account_code', '=', 'coas.code')
-        ->leftJoin('difference_group_coa', function ($join) {
-          $join->on('coas.id', '=', 'difference_group_coa.coa_id')
-            ->whereNull('rkap_budget_items.difference_group_id');
-        })
-        ->where('rkap_budget_item_realizations.rkap_period_id', $activePeriod->id)
-        ->where('rkap_submissions.status', 'approved')
-        ->when($bureauIds, fn($q) => $q->whereIn('rkap_submissions.bureau_id', $bureauIds))
-        ->whereNull('coas.deleted_at')
-        ->selectRaw('COALESCE(rkap_budget_items.difference_group_id, difference_group_coa.difference_group_id) as difference_group_id, SUM(rkap_budget_item_realizations.amount) as total')
-        ->groupBy(DB::raw('COALESCE(rkap_budget_items.difference_group_id, difference_group_coa.difference_group_id)'))
-        ->pluck('total', 'difference_group_id')
-        ->toArray();
+        $diffRealizationsRaw = DB::table('rkap_budget_item_realizations')
+          ->join('rkap_budget_items', 'rkap_budget_item_realizations.rkap_budget_item_id', '=', 'rkap_budget_items.id')
+          ->join('rkap_work_plans', 'rkap_budget_items.rkap_work_plan_id', '=', 'rkap_work_plans.id')
+          ->join('rkap_submissions', 'rkap_work_plans.rkap_submission_id', '=', 'rkap_submissions.id')
+          ->join('coas', 'rkap_budget_items.account_code', '=', 'coas.code')
+          ->leftJoin('difference_group_coa', function ($join) {
+            $join->on('coas.id', '=', 'difference_group_coa.coa_id')
+              ->whereNull('rkap_budget_items.difference_group_id');
+          })
+          ->where('rkap_budget_item_realizations.rkap_period_id', $activePeriod->id)
+          ->where('rkap_submissions.status', 'approved')
+          ->when($bureauIds, fn($q) => $q->whereIn('rkap_submissions.bureau_id', $bureauIds))
+          ->whereNull('coas.deleted_at')
+          ->selectRaw('COALESCE(rkap_budget_items.difference_group_id, difference_group_coa.difference_group_id) as difference_group_id, SUM(rkap_budget_item_realizations.amount) as total')
+          ->groupBy(DB::raw('COALESCE(rkap_budget_items.difference_group_id, difference_group_coa.difference_group_id)'))
+          ->pluck('total', 'difference_group_id')
+          ->toArray();
 
-      foreach ($diffGroupsRaw as $dg) {
-        $realization = (float) ($diffRealizationsRaw[$dg->id] ?? 0.0);
-        $reconciliationItems[] = [
-          'id' => $dg->id,
-          'code' => $dg->code,
-          'name' => $dg->name,
-          'budget' => (float) $dg->budget,
-          'realization' => $realization,
-          'projection' => (float) $dg->projection,
-        ];
-      }
+        foreach ($diffGroupsRaw as $dg) {
+          $realization = (float) ($diffRealizationsRaw[$dg->id] ?? 0.0);
+          $items[] = [
+            'id' => $dg->id,
+            'code' => $dg->code,
+            'name' => $dg->name,
+            'budget' => (float) $dg->budget,
+            'realization' => $realization,
+            'projection' => (float) $dg->projection,
+          ];
+        }
+
+        return $items;
+      });
     }
 
     return view('content.dashboard.analytics-reconciliation', compact(
@@ -3375,97 +3390,6 @@ class Analytics extends Controller
 
   public static function getCapexCoaCodes(): array
   {
-    $dbCodes = [];
-    try {
-      $dbCodes = DB::table('coas')
-        ->where(function ($q) {
-          $q->where('code', 'LIKE', '12%')
-            ->orWhere('code', 'LIKE', '13%');
-        })
-        ->whereNull('deleted_at')
-        ->pluck('code')
-        ->toArray();
-    } catch (\Throwable $e) {
-      // Ignore if table/database is not ready
-    }
-
-    $legacyCodes = [
-      '1105000001',
-      '1201010001',
-      '1201020001',
-      '1201030001',
-      '1201040001',
-      '1201050001',
-      '1201060001',
-      '1201070001',
-      '1201080001',
-      '1201090001',
-      '1201100001',
-      '1201990001',
-      '1201999999',
-      '1203010001',
-      '1203010101',
-      '1203010201',
-      '1203010202',
-      '1203010203',
-      '1203010204',
-      '1203010205',
-      '1203010206',
-      '1203010207',
-      '1203010299',
-      '1203010301',
-      '1203010302',
-      '1203010303',
-      '1203010304',
-      '1203010399',
-      '1203010401',
-      '1203010402',
-      '1203010403',
-      '1203010501',
-      '1203010601',
-      '1203010701',
-      '1203019901',
-      '1203020001',
-      '1203020101',
-      '1203020201',
-      '1203020202',
-      '1203020299',
-      '1203020301',
-      '1203020302',
-      '1203020303',
-      '1203020399',
-      '1203020401',
-      '1203020402',
-      '1203020403',
-      '1203029901',
-      '1203030101',
-      '1203030201',
-      '1203030301',
-      '1203030399',
-      '1203030401',
-      '1203030402',
-      '1203040301',
-      '1203030403',
-      '1203030501',
-      '1203030502',
-      '1203030503',
-      '1203030504',
-      '1203030505',
-      '1203030506',
-      '1203040101',
-      '1203040102',
-      '1203040103',
-      '1203040201',
-      '1203040302',
-      '1203049901',
-      '1204000001',
-      '1204000002',
-      '1204000003',
-      '1204000004',
-      '1206000001',
-      '1299000001'
-    ];
-
-    return array_values(array_unique(array_merge($legacyCodes, $dbCodes)));
+    return \App\Queries\Analytics\AnalyticsScope::capexCoaCodes();
   }
 }

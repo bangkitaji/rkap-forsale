@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Helpers\OrgLabelHelper;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -46,9 +47,9 @@ class CoaGroupDetailExport implements FromArray, WithHeadings, WithEvents, Shoul
             [
                 'COA',
                 'Kegiatan / Program',
-                'Dir',
-                'Dept',
-                'Biro',
+                OrgLabelHelper::level1(),
+                OrgLabelHelper::level2(),
+                OrgLabelHelper::level3(),
                 'Anggaran',
                 'Realisasi YTD',
                 'Proyeksi'

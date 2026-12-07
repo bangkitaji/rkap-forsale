@@ -23,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         \Illuminate\Session\Middleware\AuthenticateSession::class,
         \App\Http\Middleware\ForcePasswordChange::class,
         \App\Http\Middleware\SetLocaleMiddleware::class,
+        \App\Http\Middleware\HandleInertiaRequests::class,
     ]);
   })
   ->withExceptions(function (Exceptions $exceptions) {

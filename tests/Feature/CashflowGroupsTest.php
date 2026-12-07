@@ -11,6 +11,7 @@ use App\Models\Coa;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Database\Seeders\RoleAndUserSeeder;
 
 class CashflowGroupsTest extends TestCase
@@ -65,15 +66,15 @@ class CashflowGroupsTest extends TestCase
     public function test_admin_can_access_cashflow_groups(): void
     {
         $response = $this->actingAs($this->adminUser)->get('/settings/cashflow-groups');
-        $response->assertStatus(200);
-        $response->assertSee('Reference Cashflow Group');
+        $response->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page->component('Settings/CashflowGroups'));
     }
 
     public function test_verifikator_can_access_cashflow_groups(): void
     {
         $response = $this->actingAs($this->verifikatorUser)->get('/settings/cashflow-groups');
-        $response->assertStatus(200);
-        $response->assertSee('Reference Cashflow Group');
+        $response->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page->component('Settings/CashflowGroups'));
     }
 
     public function test_crud_operations_work_successfully(): void

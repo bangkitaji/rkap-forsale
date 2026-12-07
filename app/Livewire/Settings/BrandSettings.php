@@ -136,6 +136,7 @@ class BrandSettings extends Component
         foreach ($keys as $k) {
             Setting::where('key', $k)->delete();
         }
+        Setting::clearCache();
 
         $this->loadSettings();
         session()->flash('success_details', __('Seluruh pengaturan brand dikembalikan ke default (.env)!'));

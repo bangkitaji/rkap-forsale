@@ -1475,6 +1475,13 @@ class RkapSubmissionForm extends Component
                     $existingBiIds = collect($actData['budget_items'])->pluck('id')->filter()->toArray();
                     $workPlan->budgetItems()->whereNotIn('id', $existingBiIds)->delete();
 
+                    $now = now();
+                    $userId = auth()->id();
+                    $touchedBudgetItemIds = [];
+                    $monthlyRows = [];
+                    $cashOutRows = [];
+                    $realizationRows = [];
+
                     foreach ($actData['budget_items'] as $biData) {
                         $coa = $coasMap->get($biData['coa_id']);
                         $budgetItem = RkapBudgetItem::updateOrCreate(
@@ -1495,50 +1502,83 @@ class RkapSubmissionForm extends Component
                             ]
                         );
 
-                        // Save monthly distribution
-                        $budgetItem->monthlies()->delete();
-                        $distribution = $biData['monthly_distribution'] ?? [];
-                        foreach ($distribution as $month => $amount) {
-                            if ((float) $amount > 0) {
-                                $budgetItem->monthlies()->create([
-                                    'month'  => (int) $month,
+                        $touchedBudgetItemIds[] = $budgetItem->id;
+
+                        // Collect monthly distribution rows (bulk insert)
+                        $seenMonths = [];
+                        foreach (($biData['monthly_distribution'] ?? []) as $month => $amount) {
+                            $m = (int) $month;
+                            if ((float) $amount > 0 && !isset($seenMonths[$m])) {
+                                $seenMonths[$m] = true;
+                                $monthlyRows[] = [
+                                    'rkap_budget_item_id' => $budgetItem->id,
+                                    'month' => $m,
                                     'amount' => (float) $amount,
-                                ]);
+                                    'created_at' => $now,
+                                    'updated_at' => $now,
+                                ];
                             }
                         }
 
-                        // Save cash out plan
-                        $budgetItem->cashOuts()->delete();
-                        $cashOutDistribution = $biData['cash_out_distribution'] ?? [];
-                        foreach ($cashOutDistribution as $month => $amount) {
-                            if ((float) $amount > 0) {
-                                $budgetItem->cashOuts()->create([
-                                    'month'  => (int) $month,
+                        // Collect cash out plan rows (bulk insert)
+                        $seenCashOuts = [];
+                        foreach (($biData['cash_out_distribution'] ?? []) as $month => $amount) {
+                            $m = (int) $month;
+                            if ((float) $amount > 0 && !isset($seenCashOuts[$m])) {
+                                $seenCashOuts[$m] = true;
+                                $cashOutRows[] = [
+                                    'rkap_budget_item_id' => $budgetItem->id,
+                                    'month' => $m,
                                     'amount' => (float) $amount,
-                                ]);
+                                    'created_at' => $now,
+                                    'updated_at' => $now,
+                                ];
                             }
                         }
 
-                        // Save realization — scoped to this period
-                        $budgetItem->realizations()
+                        // Collect realization rows — scoped to this period (bulk insert)
+                        $seenRealizations = [];
+                        foreach (($biData['realization_distribution'] ?? []) as $month => $amount) {
+                            if ((float) $amount >= 0 && isset($month)) {
+                                $m = (int) $month;
+                                $seenRealizations[$m] = [
+                                    'rkap_budget_item_id' => $budgetItem->id,
+                                    'rkap_period_id' => $this->periodId,
+                                    'month' => $m,
+                                    'amount' => (float) $amount,
+                                    'uploaded_by' => $userId,
+                                    'uploaded_at' => $now,
+                                    'created_at' => $now,
+                                    'updated_at' => $now,
+                                ];
+                            }
+                        }
+                        foreach ($seenRealizations as $rRow) {
+                            $realizationRows[] = $rRow;
+                        }
+                    }
+
+                    if (!empty($touchedBudgetItemIds)) {
+                        DB::table('rkap_budget_item_monthlies')
+                            ->whereIn('rkap_budget_item_id', $touchedBudgetItemIds)
+                            ->delete();
+                        foreach (array_chunk($monthlyRows, 500) as $chunk) {
+                            DB::table('rkap_budget_item_monthlies')->insert($chunk);
+                        }
+
+                        DB::table('rkap_budget_item_cash_outs')
+                            ->whereIn('rkap_budget_item_id', $touchedBudgetItemIds)
+                            ->delete();
+                        foreach (array_chunk($cashOutRows, 500) as $chunk) {
+                            DB::table('rkap_budget_item_cash_outs')->insert($chunk);
+                        }
+
+                        DB::table('rkap_budget_item_realizations')
+                            ->whereIn('rkap_budget_item_id', $touchedBudgetItemIds)
                             ->where('rkap_period_id', $this->periodId)
                             ->delete();
-                        $realizationDistribution = $biData['realization_distribution'] ?? [];
-                        foreach ($realizationDistribution as $month => $amount) {
-                            if ((float) $amount >= 0 && isset($month)) {
-                                $budgetItem->realizations()->updateOrCreate(
-                                    [
-                                        'month'          => (int) $month,
-                                        'rkap_period_id' => $this->periodId,
-                                    ],
-                                    [
-                                        'amount'         => (float) $amount,
-                                        'rkap_period_id' => $this->periodId,
-                                        'uploaded_by'    => auth()->id(),
-                                        'uploaded_at'    => now(),
-                                    ]
-                                );
-                            }
+                        foreach (array_chunk($realizationRows, 500) as $chunk) {
+                            DB::table('rkap_budget_item_realizations')->insert($chunk);
                         }
                     }
                 }
